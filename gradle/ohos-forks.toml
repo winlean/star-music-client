@@ -1,0 +1,22 @@
+# 鸿蒙（CPF fork）版本后缀表：key 与 gradle/libs.versions.toml 的 [versions] 同名。
+#
+# 鸿蒙构建在 settings 阶段用它派生：派生版本 = 上游版本 + 这里的前缀/后缀。
+# 因此 libs.versions.toml 里每个依赖只有一个版本值，两端的上游版本结构上必然一致。
+#
+# 只登记「CPF 已发布 fork」的依赖；没有 fork 的（okhttp、media3、agp 等）不写在这里，
+# 鸿蒙构建也不会用到它们。要升级某项时：先确认 CPF 发布了对应该上游版本的新 fork，
+# 再同时改 libs.versions.toml 的版本与这里的前缀后缀。
+
+[forks]
+kotlin = "-0.2.0-01"
+composeMultiplatform = "-0.2.0-04"
+kotlinxCoroutines = "-0.1.0-07"
+kotlinxSerialization = "-0.1.0-07"
+kotlinxIo = "-0.1.0-07"
+coil = "-0.1.0-01"
+ktor = "-0.1.0-01"
+navigation3 = "-0.2.0-04"
+jetbrainsLifecycle = "-0.2.0-04"
+koin = "-1.0.0"
+sqlite = "-0.1.0-03"
+skiko = "-0.1.0-01"

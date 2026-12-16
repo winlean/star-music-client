@@ -1,0 +1,58 @@
+pluginManagement {
+    repositories {
+        val repoCatalog = rootDir.resolve("gradle/repositories.txt").readLines()
+            .map { it.substringBefore('#').trim() }
+            .filter { it.contains('=') }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+        listOf("aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google", "zxhhyj")
+            .forEach { maven(repoCatalog.getValue(it)) }
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        mavenLocal()
+        val repoCatalog = rootDir.resolve("gradle/repositories.txt").readLines()
+            .map { it.substringBefore('#').trim() }
+            .filter { it.contains('=') }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+        listOf("cnb-maven", "maven-central", "zxhhyj", "compose-dev", "jetbrains-cache", "google")
+            .forEach { maven(repoCatalog.getValue(it)) }
+    }
+}
+
+rootProject.name = "star-music-client"
+
+include(":app")
+include(":app-android")
+include(":app-wasm")
+include(":core:common")
+include(":core:platform")
+include(":core:navigation")
+include(":core:model")
+include(":core:resources")
+include(":core:ui")
+include(":core:domain")
+include(":core:data")
+include(":feature:playlist:api")
+include(":feature:playlist:impl")
+include(":feature:browse:api")
+include(":feature:browse:impl")
+include(":feature:search:api")
+include(":feature:search:impl")
+include(":feature:media-library:api")
+include(":feature:media-library:impl")
+include(":sae-core")
+include(":sae-source")
+include(":sae-source-android")
+include(":sae-source-navidrome")
+include(":sae-decoder-ffmpeg")
+include(":sae-metadata-taglib")
+include(":sae-effects")
+include(":sae-playback")
+include(":sae-sink-android")
+include(":ffmpeg")
+include(":ffmpeg-android")
+include(":taglib")
+include(":taglib-android")

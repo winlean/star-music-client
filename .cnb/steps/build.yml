@@ -1,0 +1,13 @@
+.step-build:
+  name: Build client Web
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --console=plain --parallel --build-cache
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+    "$gradle" "${gradle_args[@]}" :app-wasm:wasmJsBrowserDistribution
+    BASH_STEP
+  timeout: 120m

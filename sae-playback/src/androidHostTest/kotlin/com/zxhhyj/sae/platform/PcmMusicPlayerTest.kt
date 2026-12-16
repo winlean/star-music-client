@@ -1,0 +1,609 @@
+package com.zxhhyj.sae.platform
+
+import com.zxhhyj.sae.data.media.MediaDataSource
+import com.zxhhyj.sae.data.media.MediaReadSession
+import com.zxhhyj.sae.domain.model.media.PlaybackSource
+import com.zxhhyj.sae.domain.model.playback.PlaybackError
+import com.zxhhyj.sae.platform.audio.AudioDecoder
+import com.zxhhyj.sae.platform.audio.EffectRack
+import com.zxhhyj.sae.platform.audio.EffectRackComponents
+import com.zxhhyj.sae.platform.audio.EffectRackFactory
+import com.zxhhyj.sae.platform.audio.Pcm16Decoder
+import com.zxhhyj.sae.platform.audio.Pcm16DecoderFactory
+import com.zxhhyj.sae.platform.audio.Pcm16SinkFactory
+import com.zxhhyj.sae.platform.audio.PcmF32Decoder
+import com.zxhhyj.sae.platform.audio.PcmF32DecoderFactory
+import com.zxhhyj.sae.platform.audio.PcmF32SinkFactory
+import com.zxhhyj.sae.platform.audio.PcmFormat
+import com.zxhhyj.sae.platform.audio.PcmSink
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PcmMusicPlayerTest {
+    private enum class Kind { S16, F32 }
+
+    @Test
+    fun seekWhilePlayingContinuesFromTheTarget() = runTest {
+        for (kind in Kind.entries) {
+            val fixture = fixture(kind)
+            try {
+                fixture.player.prepare(PlaybackSource("old"), true)
+                settle()
+                advanceOutput(fixture)
+                assertTrue(fixture.player.currentProgressFlow.value > 0, kind.name)
+
+                fixture.player.seekTo(2_000)
+                settle()
+                assertEquals(listOf(2_000L), fixture.decoders.last().seeks)
+                assertFalse(fixture.player.pauseFlow.value, kind.name)
+                assertEquals(1, fixture.sinks.first().closeCount)
+                assertEquals(1, fixture.decoders.first().closeCount)
+                val atSeek = fixture.player.currentProgressFlow.value
+                assertTrue(atSeek >= 2_000, kind.name)
+                advanceOutput(fixture)
+                assertTrue(fixture.player.currentProgressFlow.value > atSeek, kind.name)
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+    }
+
+    @Test
+    fun seekWhilePausedDoesNotStartAndResumesAtTheTarget() = runTest {
+        for (kind in Kind.entries) {
+            val fixture = fixture(kind)
+            try {
+                fixture.player.prepare(PlaybackSource("old"), true)
+                settle()
+                advanceOutput(fixture)
+                fixture.player.pause()
+                settle()
+                fixture.player.seekTo(1_500)
+                settle()
+
+                assertTrue(fixture.player.pauseFlow.value, kind.name)
+                assertEquals(1_500, fixture.player.currentProgressFlow.value)
+                assertEquals(1, fixture.sinks.size, "Paused seek must not open an output device")
+                assertEquals(listOf(1_500L), fixture.decoders.last().seeks)
+                fixture.player.start()
+                settle()
+                advanceOutput(fixture)
+                assertFalse(fixture.player.pauseFlow.value, kind.name)
+                assertTrue(fixture.player.currentProgressFlow.value >= 1_500, kind.name)
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+    }
+
+    @Test
+    fun seekImmediatelyFollowedByStartDoesNotReloadFromZero() = runTest {
+        for (kind in Kind.entries) {
+            val fixture = fixture(kind)
+            try {
+                fixture.player.prepare(PlaybackSource("old"), true)
+                settle()
+                fixture.player.seekTo(2_800)
+                fixture.player.start()
+                settle()
+                assertEquals(2, fixture.decoders.size)
+                assertEquals(listOf(2_800L), fixture.decoders.last().seeks)
+                repeat(3) {
+                    advanceOutput(fixture)
+                    assertTrue(fixture.player.currentProgressFlow.value >= 2_800, kind.name)
+                }
+                assertFalse(fixture.player.pauseFlow.value, kind.name)
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+    }
+
+    @Test
+    fun latestLoadKeepsLatestPlayIntentAndStaleLocalizationCannotOpenDecoder() = runTest {
+        for (kind in Kind.entries) {
+            val pending = mutableListOf<Continuation<String>>()
+            val source = FakeDataSource { _, _ -> suspendCoroutine { pending += it } }
+            val fixture = fixture(kind, dataSource = source)
+            try {
+                fixture.player.prepare(PlaybackSource("old"), false)
+                settle()
+                fixture.player.start()
+                fixture.player.seekTo(1_000)
+                fixture.player.pause()
+                settle()
+                assertEquals(2, pending.size)
+                pending[1].resume("latest")
+                settle()
+                assertTrue(fixture.player.pauseFlow.value)
+                assertEquals(1_000, fixture.player.currentProgressFlow.value)
+                assertEquals(listOf(1_000L), fixture.decoders.single().seeks)
+                pending[0].resume("stale")
+                settle()
+                assertEquals(1, fixture.decoders.size)
+                assertTrue(fixture.sinks.isEmpty())
+                fixture.player.start()
+                settle()
+                assertFalse(fixture.player.pauseFlow.value)
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+    }
+
+    @Test
+    fun anAlreadyOpenedSupersededDecoderIsClosedExactlyOnce() = runTest {
+        val fixture = fixture(Kind.S16)
+        try {
+            fixture.onOpen = { path ->
+                if (path == "old") fixture.player.prepare(PlaybackSource("new"), true)
+            }
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            assertEquals(2, fixture.decoders.size)
+            assertEquals(1, fixture.decoders.first().closeCount)
+            assertEquals(0, fixture.decoders.last().closeCount)
+            assertEquals(1, fixture.sinks.size)
+            assertTrue((fixture.sinks.single() as PushSink).written.all { it == 2_000.toShort() })
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+        assertTrue(fixture.decoders.all { it.closeCount == 1 })
+        assertEquals(1, fixture.rack.releaseCount)
+    }
+
+    @Test
+    fun s16PartialWritesProcessOneBlockAndWaitForDeviceDrain() = runTest {
+        val fixture = fixture(Kind.S16, totalFrames = 100, initialQuota = 1)
+        var completions = 0
+        fixture.player.completionListener = { completions++ }
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            val sink = fixture.sinks.single() as PushSink
+            assertEquals(1, sink.written.size)
+            assertEquals(0L, sink.progressFrames)
+            assertEquals(listOf(200), fixture.rack.s16Sizes)
+            sink.quota = 99
+            settle()
+            assertEquals(100, sink.written.size)
+            assertEquals(50L, sink.progressFrames)
+            assertEquals(1, fixture.player.currentProgressFlow.value)
+
+            fixture.player.pause()
+            settle()
+            sink.quota = 100
+            settle()
+            assertEquals(100, sink.written.size)
+            fixture.player.start()
+            settle()
+            assertEquals(200, sink.written.size)
+            assertEquals(1, fixture.rack.s16Sizes.size)
+            assertEquals(0, completions)
+            sink.drained = true
+            settle()
+            assertEquals(1, completions)
+            assertTrue(fixture.player.pauseFlow.value)
+            assertEquals(1, sink.closeCount)
+            assertEquals(1, fixture.decoders.single().closeCount)
+            settle()
+            assertEquals(1, completions)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun s16CrossfadeKeepsSinkAndDoesNotCountOldPendingBlockAsNewProgress() = runTest {
+        val hooks = PlaybackHooks().apply { tuning = PlaybackTuning({ true }, { 200 }) }
+        val fixture = fixture(Kind.S16, hooks = hooks)
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            val sink = fixture.sinks.single() as PushSink
+            assertEquals(4_096, sink.written.size)
+            assertTrue(fixture.player.capabilities.crossfade)
+            fixture.player.prepare(PlaybackSource("new"), true)
+            settle()
+            assertEquals(1, fixture.sinks.size)
+            assertEquals(1, fixture.rack.prepareCount)
+            assertEquals(0, fixture.player.currentProgressFlow.value)
+
+            sink.quota = 4_096
+            settle()
+            assertEquals(8_192, sink.written.size)
+            assertEquals(0, fixture.player.currentProgressFlow.value)
+            sink.quota = 4_096
+            settle()
+            assertEquals(2_048 * 1_000 / 44_100, fixture.player.currentProgressFlow.value)
+            assertEquals(1_000.toShort(), sink.written[8_192])
+            assertEquals(sink.written[8_192], sink.written[8_193])
+            assertTrue(sink.written.last().toInt() in 1_100..1_500)
+            sink.quota = 4_096 * 5
+            settle()
+            assertEquals(1, fixture.decoders.first().closeCount)
+            assertEquals(0, fixture.decoders.last().closeCount)
+            assertEquals(1, fixture.sinks.size)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun f32CrossfadeFadesTheOldTrackIntoTheNewOneOnTheConsumptionPath() = runTest {
+        val hooks = PlaybackHooks().apply { tuning = PlaybackTuning({ true }, { 200 }) }
+        val fixture = fixture(Kind.F32, hooks = hooks)
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            val sink = fixture.sinks.single() as PullSink
+            assertTrue(fixture.player.capabilities.crossfade)
+            assertEquals(2_048, sink.queuedFrames)
+
+            sink.consume(2_048)
+            settle()
+            fixture.player.prepare(PlaybackSource("new"), true)
+            settle()
+
+            // 换曲保留同一个 sink 与已 prepare 的效果架，进度回到新曲起点。
+            // The swap keeps one sink and one prepared rack while progress resets to the new track.
+            assertEquals(1, fixture.sinks.size)
+            assertEquals(1, fixture.rack.prepareCount)
+            assertEquals(0, fixture.player.currentProgressFlow.value)
+
+            val levels = mutableListOf<Float>()
+            repeat(12) {
+                val chunk = sink.consume(2_048)
+                settle()
+                if (chunk.isNotEmpty()) levels += chunk.first()
+            }
+
+            // 旧曲 0.5 淡出、新曲 0.25 淡入：混合从 0.5 单调下降，淡化结束后只剩新曲。
+            // Old 0.5 fades out while new 0.25 fades in: the mix starts at 0.5, falls monotonically,
+            // and settles on the new track once the fade ends.
+            assertEquals(0.5f, levels.first(), 1e-6f)
+            assertTrue(levels.zipWithNext().all { (before, after) -> after <= before + 1e-4f })
+            assertEquals(0.25f, levels.last(), 1e-4f)
+            assertEquals(1, fixture.decoders.first().closeCount)
+            assertEquals(0, fixture.decoders.last().closeCount)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun f32ProgressAndEffectsUseConsumedFramesAndEofWaitsForAnEmptyCallback() = runTest {
+        val fixture = fixture(Kind.F32, totalFrames = 1_500)
+        var completions = 0
+        fixture.player.completionListener = { completions++ }
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            val sink = fixture.sinks.single() as PullSink
+            assertTrue(fixture.player.capabilities.crossfade)
+            assertEquals(1_500, sink.queuedFrames)
+            assertEquals(0, fixture.player.currentProgressFlow.value)
+            assertTrue(fixture.rack.f32Sizes.isEmpty())
+            assertEquals(Triple(48_000, 2, 8_192), fixture.rack.context)
+
+            fixture.rack.gain = 0.5f
+            val first = sink.consume(1_000)
+            settle()
+            assertTrue(first.all { it == 0.25f })
+            assertEquals(listOf(1_000), fixture.rack.f32Sizes)
+            assertEquals(20, fixture.player.currentProgressFlow.value)
+            assertEquals(0, completions)
+
+            val tail = sink.consume(1_000)
+            assertTrue(tail.take(1_000).all { it == 0.25f })
+            assertTrue(tail.drop(1_000).all { it == 0f })
+            settle()
+            assertEquals(listOf(1_000, 500), fixture.rack.f32Sizes)
+            assertEquals(0, completions)
+            assertEquals(31, fixture.player.currentProgressFlow.value)
+            sink.consume(1_000)
+            settle()
+            assertEquals(1, completions)
+            assertTrue(fixture.player.pauseFlow.value)
+            assertEquals(1, sink.closeCount)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun formatMismatchAndSinkFailureStopPlaybackAndCloseOwnedResources() = runTest {
+        for (kind in Kind.entries) {
+            val fixture = fixture(kind, decoderFormat = PcmFormat(22_050, 2))
+            val errors = mutableListOf<PlaybackError>()
+            fixture.player.errorListener = { errors += it }
+            try {
+                fixture.player.prepare(PlaybackSource("old"), true)
+                settle()
+                assertTrue(fixture.player.pauseFlow.value)
+                assertEquals(1, fixture.decoders.single().closeCount)
+                assertTrue(fixture.sinks.isEmpty())
+                assertTrue(errors.single().detail.orEmpty().contains("incompatible"))
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+        val fixture = fixture(Kind.F32)
+        val errors = mutableListOf<PlaybackError>()
+        fixture.player.errorListener = { errors += it }
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            val sink = fixture.sinks.single() as PullSink
+            sink.onFailure(IllegalStateException("renderer failed"))
+            settle()
+            assertEquals("renderer failed", errors.single().detail)
+            assertTrue(fixture.player.pauseFlow.value)
+            assertEquals(1, sink.closeCount)
+            assertEquals(1, fixture.decoders.single().closeCount)
+            assertEquals(0, fixture.rack.releaseCount)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+        assertEquals(1, fixture.rack.releaseCount)
+    }
+
+    @Test
+    fun localizationReportsDownloadAndMetadataHooksWithoutOpeningAStream() = runTest {
+        val source = PlaybackSource("https://example.test/music", sourceId = "library", itemKey = "track")
+        val dataSource = FakeDataSource { _, progress ->
+            progress(0.5f)
+            progress(1f)
+            "/cache/song.flac"
+        }
+        val downloads = mutableListOf<Triple<String, String, Float?>>()
+        val cached = mutableListOf<List<String>>()
+        val hooks = PlaybackHooks().apply {
+            onPlaybackDownloadProgress = { id, key, fraction -> downloads += Triple(id, key, fraction) }
+            onPlaybackFileCached = { path, name, id, key -> cached += listOf(path, name, id, key) }
+        }
+        val fixture = fixture(Kind.S16, dataSource = dataSource, hooks = hooks)
+        try {
+            fixture.player.prepare(source, false)
+            settle()
+            assertEquals(listOf(listOf("/cache/song.flac", "song.flac", "library", "track")), cached)
+            assertEquals(listOf<Triple<String, String, Float?>>(Triple("library", "track", 0.5f), Triple("library", "track", 1f)), downloads)
+            assertEquals(1, fixture.decoders.size)
+            assertTrue(fixture.player.pauseFlow.value)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    private fun TestScope.settle() {
+        repeat(3) {
+            runCurrent()
+            advanceTimeBy(5)
+        }
+        runCurrent()
+    }
+
+    private fun TestScope.advanceOutput(fixture: Fixture) {
+        fixture.sinks.last().advanceOutput()
+        settle()
+    }
+
+    private fun TestScope.fixture(
+        kind: Kind,
+        totalFrames: Int? = null,
+        initialQuota: Int = 4_096,
+        decoderFormat: PcmFormat? = null,
+        dataSource: MediaDataSource = FakeDataSource(),
+        hooks: PlaybackHooks = PlaybackHooks(),
+    ): Fixture {
+        val format = if (kind == Kind.S16) PcmFormat(44_100, 2) else PcmFormat(48_000, 2)
+        val frames = totalFrames ?: format.sampleRate * 10
+        val decoders = mutableListOf<TestDecoder>()
+        val sinks = mutableListOf<TestSink<*>>()
+        val rack = TestRack()
+        val effectFactory = EffectRackFactory { EffectRackComponents(rack, limiterAvailable = true) }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        lateinit var fixture: Fixture
+        val player = when (kind) {
+            Kind.S16 -> createPcm16MusicPlayer(
+                object : Pcm16DecoderFactory {
+                    override val available = true
+                    override val unavailableReason: String? = null
+                    override fun open(localPath: String): Pcm16Decoder {
+                        val decoder = ShortDecoder(decoderFormat ?: format, frames, if (localPath == "new") 2_000 else 1_000)
+                        decoders += decoder
+                        fixture.onOpen?.invoke(localPath)
+                        return decoder
+                    }
+                },
+                object : Pcm16SinkFactory {
+                    override val format = PcmFormat(44_100, 2)
+                    override fun open(onFailure: (Throwable) -> Unit): PcmSink<ShortArray> =
+                        PushSink(format, initialQuota).also { sinks += it }
+                },
+                dataSource, effectFactory, hooks, dispatcher,
+            )
+            Kind.F32 -> createPcmF32MusicPlayer(
+                object : PcmF32DecoderFactory {
+                    override val available = true
+                    override val unavailableReason: String? = null
+                    override fun open(localPath: String): PcmF32Decoder {
+                        val decoder = FloatDecoder(decoderFormat ?: format, frames, if (localPath == "new") 0.25f else 0.5f)
+                        decoders += decoder
+                        fixture.onOpen?.invoke(localPath)
+                        return decoder
+                    }
+                },
+                object : PcmF32SinkFactory {
+                    override val format = PcmFormat(48_000, 2)
+                    override val maxCallbackFrames = 8_192
+                    override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                        PullSink(format, processPulled, onFailure).also { sinks += it }
+                },
+                dataSource, effectFactory, hooks, dispatcher,
+            )
+        }
+        fixture = Fixture(player, decoders, sinks, rack)
+        return fixture
+    }
+
+    private class Fixture(
+        val player: MusicPlayer,
+        val decoders: List<TestDecoder>,
+        val sinks: List<TestSink<*>>,
+        val rack: TestRack,
+    ) {
+        var onOpen: ((String) -> Unit)? = null
+    }
+
+    private class FakeDataSource(
+        private val resolve: suspend (PlaybackSource, (Float?) -> Unit) -> String = { source, _ -> source.uri },
+    ) : MediaDataSource {
+        override suspend fun localize(source: PlaybackSource, onProgress: (Float?) -> Unit): String = resolve(source, onProgress)
+        override suspend fun open(source: PlaybackSource, offset: Long): MediaReadSession = error("Expected localize, not open")
+        override fun listCachedFiles(): Map<String, String> = emptyMap()
+    }
+
+    private abstract class TestDecoder(final override val format: PcmFormat, frames: Int) : AudioDecoder {
+        private val totalSamples = frames * format.channels
+        private var cursor = 0
+        val seeks = mutableListOf<Long>()
+        var closeCount = 0
+        override val durationMs = frames * 1_000L / format.sampleRate
+
+        protected fun readSamples(maxSamples: Int): Int {
+            check(closeCount == 0)
+            val count = minOf(totalSamples - cursor, maxSamples)
+            cursor += count
+            return count
+        }
+
+        override fun seek(positionMs: Long): Boolean {
+            seeks += positionMs
+            cursor = (positionMs * format.sampleRate / 1_000 * format.channels).coerceAtMost(totalSamples.toLong()).toInt()
+            return true
+        }
+
+        override fun close() {
+            closeCount++
+        }
+    }
+
+    private class ShortDecoder(format: PcmFormat, frames: Int, private val value: Int) : TestDecoder(format, frames), Pcm16Decoder {
+        override fun read(target: ShortArray, maxShorts: Int): Int = readSamples(minOf(maxShorts, 1_023)).also {
+            target.fill(value.toShort(), toIndex = it)
+        }
+    }
+
+    private class FloatDecoder(format: PcmFormat, frames: Int, private val value: Float = 0.5f) : TestDecoder(format, frames), PcmF32Decoder {
+        override fun read(target: FloatArray, maxFrames: Int): Int =
+            (readSamples(minOf(maxFrames, 480) * format.channels) / format.channels).also {
+                target.fill(value, toIndex = it * format.channels)
+            }
+    }
+
+    private abstract class TestSink<B : Any>(override val format: PcmFormat) : PcmSink<B> {
+        var closeCount = 0
+        protected var playing = false
+
+        override fun start() { playing = true }
+        override fun pause() { playing = false }
+        override fun close() { closeCount++; playing = false }
+        abstract fun advanceOutput()
+    }
+
+    private class PushSink(format: PcmFormat, var quota: Int) : TestSink<ShortArray>(format) {
+        val written = mutableListOf<Short>()
+        var drained = false
+        override val progressFrames: Long get() = written.size.toLong() / format.channels
+        override fun write(buffer: ShortArray, offsetSamples: Int, sampleCount: Int): Int {
+            check(playing)
+            val count = minOf(quota, sampleCount)
+            repeat(count) { written += buffer[offsetSamples + it] }
+            quota -= count
+            return count
+        }
+        override fun isDrained() = drained
+        override fun advanceOutput() { quota += 4_096 }
+    }
+
+    private class PullSink(
+        format: PcmFormat,
+        private val process: (FloatArray, Int) -> Unit,
+        val onFailure: (Throwable) -> Unit,
+    ) : TestSink<FloatArray>(format) {
+        private val samples = ArrayDeque<Float>()
+        private var submittedFrames = 0L
+        private var consumedFrames = 0L
+        private var emptyAt = -1L
+        val queuedFrames: Int get() = samples.size / format.channels
+        override val progressFrames: Long get() = consumedFrames
+        override fun write(buffer: FloatArray, offsetSamples: Int, sampleCount: Int): Int {
+            check(playing)
+            val count = minOf(4_096 - samples.size, sampleCount)
+            repeat(count) { samples.addLast(buffer[offsetSamples + it]) }
+            submittedFrames += count / format.channels
+            return count
+        }
+        fun consume(frames: Int): FloatArray {
+            check(playing)
+            val actual = minOf(frames, queuedFrames)
+            val result = FloatArray(frames * format.channels)
+            repeat(actual * format.channels) { result[it] = samples.removeFirst() }
+            if (actual > 0) {
+                process(result, actual)
+                consumedFrames += actual
+                emptyAt = -1L
+            } else {
+                emptyAt = consumedFrames
+            }
+            return result
+        }
+        override fun isDrained() = consumedFrames == submittedFrames && emptyAt == submittedFrames
+        override fun advanceOutput() { consume(1_024) }
+    }
+
+    private class TestRack : EffectRack {
+        var context: Triple<Int, Int, Int>? = null
+        var prepareCount = 0
+        var releaseCount = 0
+        var gain = 1f
+        val s16Sizes = mutableListOf<Int>()
+        val f32Sizes = mutableListOf<Int>()
+        override fun prepare(sampleRate: Int, channels: Int, maxBlockFrames: Int) {
+            prepareCount++
+            context = Triple(sampleRate, channels, maxBlockFrames)
+        }
+        override fun processPcm16(buffer: ShortArray, sampleCount: Int, channels: Int) { s16Sizes += sampleCount }
+        override fun process(buffer: FloatArray, frames: Int) {
+            f32Sizes += frames
+            repeat(frames * checkNotNull(context).second) { buffer[it] *= gain }
+        }
+        override fun reset() = Unit
+        override fun release() { releaseCount++ }
+    }
+}

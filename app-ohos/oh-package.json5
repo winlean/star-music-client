@@ -1,0 +1,9 @@
+{
+  "modelVersion": "6.0.0",
+  "name": "star_music_harmony",
+  "version": "1.0.0",
+  "description": "Star Music · HarmonyOS 壳工程（Compose Multiplatform）",
+  "dependencies": {
+    "@cpf-kmp-cmp/compose": "file:./har/compose-1.12.2-0.2.0-04.har"
+  }
+}

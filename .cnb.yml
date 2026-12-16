@@ -1,0 +1,64 @@
+include:
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/java.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/maven.yml
+  - https://cnb.cool/zxhhyj.com/ci-templates/-/blob/main/android.yml
+  - .cnb/steps/ohos.yml
+  - .cnb/steps/build.yml
+
+main:
+  push:
+    - name: build
+      runner: !reference [.cnb-runner-large]
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        ANDROID_HOME: !reference [.cnb-android-home]
+        CI_ANDROID_COMPILE_SDK_KEY: androidCompileSdk
+        CI_ANDROID_BUILD_TOOLS: "37.0.0"
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd
+        GRADLE_MAX_WORKERS: "8"
+        GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+        KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
+        YARN_CACHE_FOLDER: /root/.gradle/caches/ci/yarn
+        npm_config_registry: https://mirrors.cloud.tencent.com/npm/
+        YARN_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
+        - !reference [.step-build]
+
+    - name: build-ohos
+      runner: !reference [.cnb-runner-large]
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        JAVA_HOME: /opt/java/openjdk
+        DEVECO_HOME: /opt/harmony-cli/command-line-tools
+        DEVECO_SDK_HOME: /opt/harmony-cli/command-line-tools/sdk
+        OHOS_SDK_HOME: /opt/harmony-cli/command-line-tools/sdk/default/openharmony
+        NODE_HOME: /opt/harmony-cli/command-line-tools/tool/node
+        KONAN_DATA_DIR: /opt/harmony-cli/konan
+        OHOS_NDK: /opt/harmony-cli/command-line-tools/sdk/default/openharmony/native
+        OHOS_JOBS: "8"
+        npm_config_registry: https://mirrors.cloud.tencent.com/npm/
+      docker:
+        image: docker.cnb.cool/zxhhyj.com/harmony-cli:26.0.1.450
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+          - /root/.hvigor:copy-on-write
+          - /root/.ohpm:copy-on-write
+          - /root/.npm:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.step-build-ohos-deps]
+        - !reference [.step-build-ohos-hap]

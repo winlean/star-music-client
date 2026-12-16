@@ -1,0 +1,3 @@
+headers = ffmpeg_bridge_ohos.h
+package = com.zxhhyj.ffmpeg.ohos.bridge
+staticLibraries = libffmpeg_bridge_ohos.a libavformat.a libavcodec.a libswresample.a libavutil.a libclang_rt.builtins.a

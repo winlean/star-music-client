@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 专用的少量字符串（清单文件 / 前台服务通知渠道使用）；其余 UI 字符串在 composeResources 里 -->
+<resources>
+    <string name="app_name">Star Music</string>
+    <string name="channel_name">媒体控制器</string>
+</resources>

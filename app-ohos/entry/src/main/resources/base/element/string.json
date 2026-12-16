@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Star Music HarmonyOS module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Star Music"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Star Music"
+    }
+  ]
+}

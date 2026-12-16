@@ -1,0 +1,3 @@
+headers = net_http_min.h
+package = platform.ohos.nethttp
+linkerOpts = -lnet_http

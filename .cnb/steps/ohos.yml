@@ -1,0 +1,40 @@
+.step-build-ohos-deps:
+  name: Prepare FFmpeg OHOS libraries
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    cache=/root/.gradle/caches/ci/harmonyos/ffmpeg-ohos
+    stamp="$cache/.source-sha256"
+    current=$(cd ffmpeg && find . -path ./build -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+    if [[ -s "$cache/lib/libavcodec.a" && -s "$cache/lib/libffmpeg_bridge_ohos.a" && "$(cat "$stamp" 2>/dev/null || true)" == "$current" ]]; then
+        rm -rf ffmpeg/build/ohos/arm64-v8a
+        mkdir -p ffmpeg/build/ohos
+        cp -a "$cache" ffmpeg/build/ohos/arm64-v8a
+    else
+        bash ffmpeg/build-ohos.sh
+        rm -rf "$cache"
+        mkdir -p "$cache"
+        cp -a ffmpeg/build/ohos/arm64-v8a/. "$cache/"
+        printf '%s\n' "$current" > "$stamp"
+    fi
+    ls -l ffmpeg/build/ohos/arm64-v8a/lib
+    BASH_STEP
+  timeout: 60m
+
+.step-build-ohos-hap:
+  name: Build unsigned HarmonyOS HAP
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    export PATH="$DEVECO_HOME/bin:$NODE_HOME/bin:$JAVA_HOME/bin:$OHOS_SDK_HOME/toolchains:$OHOS_SDK_HOME/native/build-tools/cmake/bin:$PATH"
+    export LD_LIBRARY_PATH="$DEVECO_SDK_HOME/default/hms/toolchains/lib:$OHOS_SDK_HOME/previewer/common/bin:${LD_LIBRARY_PATH:-}"
+    "$NODE_HOME/bin/node" .cnb/scripts/strip-signing.mjs app-ohos/build-profile.json5
+    cd app-ohos
+    ohpm install --all
+    hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=debug --no-daemon
+    cd ..
+    mkdir -p build/harmony
+    find app-ohos -type f -name '*.hap' -exec cp -v {} build/harmony/ \;
+    ls -l build/harmony
+    BASH_STEP
+  timeout: 120m
