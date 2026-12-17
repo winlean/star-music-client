@@ -58,3 +58,38 @@
     ls -l "$apk"
     BASH_STEP
   timeout: 180m
+
+.step-package-client:
+  name: Package client release
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    version="${RELEASE_VERSION:-${CNB_BRANCH:-}}"
+    version="${version#client-v}"
+    version="${version#v}"
+    [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]] || {
+        printf 'Unsupported release version: %s\n' "$version" >&2
+        exit 1
+    }
+    out=build/release
+    rm -rf "$out"
+    mkdir -p "$out"
+    tar --zstd -cf "$out/star-music-web-$version.tar.zst" \
+        -C app-wasm/build/dist/wasmJs/productionExecutable .
+    cp app-android/build/outputs/apk/debug/app-android-debug.apk \
+        "$out/star-music-client-$version-android-debug.apk"
+    cat > "$out/RELEASE.md" <<RELEASE_EOF
+    # Star Music Client ${version}
+
+    ## 制品
+
+    - Web 播放器：\`star-music-web-${version}.tar.zst\`
+    - Android debug APK：\`star-music-client-${version}-android-debug.apk\`
+
+    Android 正式签名和 HarmonyOS HAP 发布尚未接入该流水线。
+    RELEASE_EOF
+    (cd "$out" && sha256sum "star-music-web-$version.tar.zst" \
+        "star-music-client-$version-android-debug.apk" > SHA256SUMS)
+    ls -lh "$out"
+    BASH_STEP
+  timeout: 60m
