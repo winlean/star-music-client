@@ -10,6 +10,15 @@ toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
 version="n9.1"
 api=24
 
+# CI cache path may be restored without the FFmpeg source tree.
+if [[ -s "$build/android/arm64-v8a/libffmpeg_bridge_jni.so" && \
+      -s "$build/android/armeabi-v7a/libffmpeg_bridge_jni.so" && \
+      -s "$build/android/x86/libffmpeg_bridge_jni.so" && \
+      -s "$build/android/x86_64/libffmpeg_bridge_jni.so" ]]; then
+  echo "All Android FFmpeg JNI libraries are already present"
+  exit 0
+fi
+
 if [[ ! -d "$build/FFmpeg-$version" ]]; then
   mkdir -p "$build"
   curl -L --fail --max-time 300 \

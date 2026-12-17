@@ -35,6 +35,41 @@ main:
         - !reference [.cnb-prepare-android]
         - !reference [.step-build]
 
+
+    - name: build-android
+      runner: !reference [.cnb-runner-large]
+      env:
+        GRADLE_USER_HOME: /root/.gradle
+        CI_GRADLE: !reference [.cnb-gradle-command]
+        CI_MAVEN_PUBLIC_URL: !reference [.cnb-maven-public-url]
+        ANDROID_HOME: !reference [.cnb-android-home]
+        CI_ANDROID_COMPILE_SDK_KEY: androidCompileSdk
+        CI_ANDROID_BUILD_TOOLS: "37.0.0"
+        CI_ANDROID_NDK_VERSION: 28.2.13676358
+        CI_ANDROID_CMAKE_VERSION: 3.22.1
+        CI_APT_PACKAGES: cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd
+        GRADLE_MAX_WORKERS: "8"
+        GRADLE_JVMARGS: -Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+        KOTLIN_DAEMON_JVMARGS: -Xmx2g -XX:MaxMetaspaceSize=768m
+      docker:
+        image: !reference [.cnb-image-jdk25]
+        volumes:
+          - /root/.gradle:copy-on-write
+          - /root/.m2:copy-on-write
+      stages:
+        - !reference [.cnb-prepare-system]
+        - !reference [.cnb-prepare-gradle]
+        - !reference [.cnb-prepare-maven]
+        - !reference [.cnb-prepare-android]
+        - !reference [.step-build-ffmpeg-android]
+        - !reference [.step-build-android]
+        - name: Upload debug APK
+          image: cnbcool/attachments:latest
+          settings:
+            type: UPLOAD
+            attachments:
+              - ./app-android/build/outputs/apk/debug/app-android-debug.apk
+
     - name: build-ohos
       runner: !reference [.cnb-runner-large]
       env:
