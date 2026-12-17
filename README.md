@@ -10,3 +10,7 @@ Android、Web 和 HarmonyOS 客户端。
 - HarmonyOS 构建：`app-ohos`（由 CNB 的 `build-ohos` job 执行）
 
 `app-android` 的发布签名由 CI 密钥提供；仓库不包含 release keystore。
+
+## 许可证
+
+本项目使用 Apache License 2.0，详见 [LICENSE](LICENSE)。
