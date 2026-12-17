@@ -18,7 +18,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":sae-core"))
-            implementation(project(":taglib"))
+            implementation(libs.taglib)
         }
         commonTest.dependencies { implementation(libs.kotlin.test) }
     }

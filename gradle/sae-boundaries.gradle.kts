@@ -4,18 +4,12 @@ val allowedDependencies = mapOf(
     ":sae-source-android" to setOf(":sae-core", ":sae-source"),
     ":sae-source-ohos" to setOf(":sae-core", ":sae-source"),
     ":sae-source-navidrome" to setOf(":sae-core", ":sae-source"),
-    ":sae-decoder-ffmpeg" to setOf(":sae-core", ":ffmpeg"),
-    ":sae-metadata-taglib" to setOf(":sae-core", ":taglib"),
+    ":sae-decoder-ffmpeg" to setOf(":sae-core"),
+    ":sae-metadata-taglib" to setOf(":sae-core"),
     ":sae-effects" to setOf(":sae-core"),
     ":sae-playback" to setOf(":sae-core"),
     ":sae-sink-android" to setOf(":sae-core"),
     ":sae-sink-ohos" to setOf(":sae-core"),
-    ":ffmpeg" to setOf(":ffmpeg-android", ":ffmpeg-ohos"),
-    ":ffmpeg-android" to emptySet<String>(),
-    ":ffmpeg-ohos" to emptySet<String>(),
-    ":taglib" to setOf(":taglib-android", ":taglib-ohos"),
-    ":taglib-android" to emptySet<String>(),
-    ":taglib-ohos" to emptySet<String>(),
 )
 
 tasks.register("verifySaeBoundaries") {

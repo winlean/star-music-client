@@ -1,4 +1,0 @@
-headers = taglib_bridge.h
-package = com.zxhhyj.taglib.nativebridge
-staticLibraries = libtaglib_bridge_core.a libtag.a
-linkerOpts = -lz -lc++ -lc++abi

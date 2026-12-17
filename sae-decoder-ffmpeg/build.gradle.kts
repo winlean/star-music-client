@@ -17,7 +17,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":sae-core"))
-            implementation(project(":ffmpeg"))
+            implementation(libs.ffmpeg)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

@@ -12,36 +12,6 @@
     BASH_STEP
   timeout: 120m
 
-.step-build-ffmpeg-android:
-  name: Prepare FFmpeg Android libraries
-  script: |
-    bash <<'BASH_STEP'
-    set -euo pipefail
-    cache=/root/.gradle/caches/ci/android/ffmpeg-android
-    abis=(arm64-v8a armeabi-v7a x86 x86_64)
-    current=$(cd ffmpeg && find . -path ./build -prune -o -path ./build-gradle -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-    cached=1
-    for abi in "${abis[@]}"; do
-        [[ -s "$cache/$abi/libffmpeg_bridge_jni.so" ]] || cached=0
-    done
-    if [[ "$cached" == 1 && "$(cat "$cache/.source-sha256" 2>/dev/null || true)" == "$current" ]]; then
-        rm -rf ffmpeg/build/android
-        mkdir -p ffmpeg/build/android
-        cp -a "$cache/arm64-v8a" "$cache/armeabi-v7a" "$cache/x86" "$cache/x86_64" ffmpeg/build/android/
-        echo "FFmpeg Android libraries loaded from cache"
-    else
-        bash ffmpeg/build-android.sh
-        rm -rf "$cache"
-        mkdir -p "$cache"
-        for abi in "${abis[@]}"; do
-            cp -a "ffmpeg/build/android/$abi" "$cache/$abi"
-        done
-        printf '%s\n' "$current" > "$cache/.source-sha256"
-    fi
-    for abi in "${abis[@]}"; do ls -l "ffmpeg/build/android/$abi/libffmpeg_bridge_jni.so"; done
-    BASH_STEP
-  timeout: 180m
-
 .step-build-android:
   name: Build Android debug APK
   script: |
@@ -52,7 +22,7 @@
         --max-workers="${GRADLE_MAX_WORKERS:?}"
         -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
         -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
-    "$gradle" "${gradle_args[@]}" :ffmpeg-android:checkFfmpegAndroidLibraries :app-android:assembleDebug
+    "$gradle" "${gradle_args[@]}" :app-android:assembleDebug
     apk=app-android/build/outputs/apk/debug/app-android-debug.apk
     [[ -s "$apk" ]] || { printf 'Android APK missing: %s\n' "$apk" >&2; exit 1; }
     ls -l "$apk"

@@ -61,7 +61,6 @@ main:
         - !reference [.cnb-prepare-gradle]
         - !reference [.cnb-prepare-maven]
         - !reference [.cnb-prepare-android]
-        - !reference [.step-build-ffmpeg-android]
         - !reference [.step-build-android]
         - name: Upload debug APK
           image: cnbcool/attachments:latest
@@ -95,7 +94,6 @@ main:
       stages:
         - !reference [.cnb-prepare-system]
         - !reference [.cnb-prepare-maven]
-        - !reference [.step-build-ohos-deps]
         - !reference [.step-build-ohos-hap]
 
 "client-v*":
@@ -129,7 +127,6 @@ main:
         - !reference [.cnb-prepare-maven]
         - !reference [.cnb-prepare-android]
         - !reference [.step-build]
-        - !reference [.step-build-ffmpeg-android]
         - !reference [.step-build-android]
         - !reference [.step-package-client]
         - name: Create release

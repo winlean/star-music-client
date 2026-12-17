@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Source from the repository root before building HarmonyOS (Linux or Windows/MSYS2):
 #   source app-ohos/build-env.sh
-#   bash ffmpeg/build-ohos.sh
 #   ./gradlew -p ../storm/harmony -PskipSigning=true -PstagingRepository="$PWD/build/ohos-maven" publishAllPublicationsToStagingRepository
 #   ./gradlew -p ../mandysa/harmony -PskipSigning=true -PstagingRepository="$PWD/build/ohos-maven" publishAllPublicationsToStagingRepository
 #   (cd app-ohos && hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=debug --no-daemon)

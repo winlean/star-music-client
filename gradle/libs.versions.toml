@@ -56,6 +56,9 @@ skiko = "0.150.2"
 starUi = "1.1.0"
 # 桥接 SDK：通过 sdk-v* 独立标签发布到 CNB Maven。
 starMusicSdk = "0.1.2"
+# 独立发布的原生音频库制品。
+taglibVersion = "1.0.0-alpha01"
+ffmpegVersion = "1.0.0-alpha01"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
@@ -90,6 +93,12 @@ star-music-protocol = { module = "com.zxhhyj:star-music-protocol", version.ref =
 star-music-sdk = { module = "com.zxhhyj:star-music-sdk", version.ref = "starMusicSdk" }
 star-music-protocol-ohos = { module = "com.zxhhyj:star-music-protocol-ohos", version.ref = "starMusicSdk" }
 star-music-sdk-ohos = { module = "com.zxhhyj:star-music-sdk-ohos", version.ref = "starMusicSdk" }
+
+# taglib / ffmpeg（独立仓库发布的原生音频库）。
+taglib = { module = "com.zxhhyj:taglib", version.ref = "taglibVersion" }
+taglib-ohos = { module = "com.zxhhyj:taglib-ohos", version.ref = "taglibVersion" }
+ffmpeg = { module = "com.zxhhyj:ffmpeg", version.ref = "ffmpegVersion" }
+ffmpeg-ohos = { module = "com.zxhhyj:ffmpeg-ohos", version.ref = "ffmpegVersion" }
 
 # Star UI 的标准 Maven 制品（Android/JVM/wasmJs）。
 star-ui-compose = { module = "com.zxhhyj:star-ui-compose", version.ref = "starUi" }

@@ -9,7 +9,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":sae-core"))
-            implementation(project(":ffmpeg"))
+            implementation(libs.ffmpeg.ohos)
         }
         getByName("ohosArm64Main").kotlin.srcDir("src/ohosMain/kotlin")
         commonTest.dependencies { implementation(kotlin("test")) }

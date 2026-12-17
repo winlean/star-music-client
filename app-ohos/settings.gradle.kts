@@ -66,7 +66,6 @@ val ohosModules = mutableListOf(
     "feature:media-library:api", "feature:media-library:impl",
     "sae-core", "sae-source", "sae-source-navidrome",
     "sae-decoder-ffmpeg", "sae-metadata-taglib", "sae-effects", "sae-playback",
-    "ffmpeg", "taglib",
 )
 ohosModules.forEach { name ->
     val segments = name.split(':')
@@ -82,7 +81,7 @@ ohosModules.forEach { name ->
         buildFileName = "build-ohos.gradle.kts"
     }
 }
-listOf("sae-source-ohos", "sae-sink-ohos", "ffmpeg-ohos", "taglib-ohos").forEach { name ->
+listOf("sae-source-ohos", "sae-sink-ohos").forEach { name ->
     include(":$name")
     project(":$name").projectDir = file("../$name")
 }
