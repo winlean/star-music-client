@@ -1,4 +1,4 @@
-import { HvigorNode, HvigorPlugin } from '@ohos/hvigor';
+import { HvigorNode, HvigorPlugin, hvigor } from '@ohos/hvigor';
 import { OhosHapContext, OhosPluginId } from '@ohos/hvigor-ohos-plugin';
 import { spawn } from 'child_process';
 import { existsSync, mkdirSync } from 'fs';
@@ -9,9 +9,16 @@ import { delimiter, dirname, join, resolve } from 'path';
  * DevEco 的 Run/assembleHap 原本不会构建 Kotlin/Native，而是直接打包 entry/libs。
  * Always invoke the Gradle publication task before Hvigor reads the native library, headers or resources.
  */
+function isSync(): boolean {
+    const runtime = hvigor as unknown as { isSyncInternal?: () => boolean };
+    return runtime.isSyncInternal?.() === true;
+}
+
 export const kotlinNativePublish: HvigorPlugin = {
     pluginId: 'star-music.kotlin-native-publish',
     apply(node: HvigorNode): void {
+        // 同步项目只需要生成工程模型，不运行 Gradle 构建。真正的运行/安装/打包会重新进入这里。
+        if (isSync()) return;
         node.afterNodeEvaluate(() => {
             const context = node.getContext(OhosPluginId.OHOS_HAP_PLUGIN) as OhosHapContext;
             const prerequisites = new Set<string>();
