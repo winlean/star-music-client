@@ -54,12 +54,13 @@ class LocalMediaLibrary(
         if (roots.isEmpty()) return@withContext emptyList()
         restoreGrants(roots)
         val expansion = access.expand(roots)
-        remember(expansion.entries)
-        if (expansion.entries.isEmpty() && expansion.failed.isNotEmpty()) {
+        val entries = canonicalEntries(expansion.entries)
+        remember(entries)
+        if (entries.isEmpty() && expansion.failed.isNotEmpty()) {
             throw IOException("Saved location is no longer accessible: ${expansion.failed.first()}")
         }
-        val songs = readSongs(expansion.entries, explicit = false)
-        if (songs.isEmpty() && expansion.entries.isNotEmpty()) {
+        val songs = readSongs(entries, explicit = false)
+        if (songs.isEmpty() && entries.isNotEmpty()) {
             throw IOException("Unable to read audio files from the saved locations")
         }
         songs
@@ -72,14 +73,15 @@ class LocalMediaLibrary(
         // A new selection may renew a root that was previously revoked in this process.
         restoreGrants(uris, force = true)
         val expansion = access.expand(uris)
-        remember(expansion.entries)
-        if (expansion.entries.isEmpty()) {
+        val entries = canonicalEntries(expansion.entries)
+        remember(entries)
+        if (entries.isEmpty()) {
             throw IOException(
                 expansion.failed.firstOrNull()?.let { "Unable to read the selected location: $it" }
                     ?: "The selected location contains no readable audio files",
             )
         }
-        return withContext(Dispatchers.Default) { readSongs(expansion.entries, explicit = true) }
+        return withContext(Dispatchers.Default) { readSongs(entries, explicit = true) }
     }
 
     /** 保存这次的根（文件或文件夹 URI）；撤销只移除本次新增的根，绝不碰用户的文件。 */
@@ -183,6 +185,13 @@ class LocalMediaLibrary(
         }
     }
 
+    /**
+     * 文件选择器和文件夹遍历返回的 URI 可能只在百分号编码上不同。
+     * 统一按解码后的路径段重新编码，并按统一 URI 去重，避免同一文件拥有两个 itemKey。
+     */
+    private fun canonicalEntries(entries: List<LocalUriEntry>): List<LocalUriEntry> =
+        entries.map { entry -> entry.copy(uri = canonicalUri(entry.uri)) }.distinctBy { it.uri }
+
     private fun remember(entries: List<LocalUriEntry>) {
         entries.forEach { entry ->
             knownSizes[entry.uri] = entry.sizeBytes
@@ -191,6 +200,49 @@ class LocalMediaLibrary(
     }
 
     private fun normalize(uri: String): String = uri.trim()
+
+    /** 对路径段做与 DocumentViewPicker 相同的 RFC 3986 编码，scheme/authority/query 保持不变。 */
+    private fun canonicalUri(uri: String): String {
+        val trimmed = normalize(uri)
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd < 0) return trimmed
+        val pathStart = trimmed.indexOf('/', schemeEnd + 3)
+        if (pathStart < 0) return trimmed
+        val queryStart = trimmed.indexOf('?', pathStart)
+        val fragmentStart = trimmed.indexOf('#', pathStart)
+        val suffixStart = listOf(queryStart, fragmentStart)
+            .filter { it >= 0 }
+            .minOrNull() ?: trimmed.length
+        val prefix = trimmed.substring(0, pathStart)
+        val path = trimmed.substring(pathStart, suffixStart)
+        val suffix = trimmed.substring(suffixStart)
+        val encodedPath = path.split('/').joinToString("/") { segment -> encodeSegment(decode(segment)) }
+        return prefix + encodedPath + suffix
+    }
+
+    private fun encodeSegment(segment: String): String {
+        if (segment.isEmpty()) return segment
+        val hex = "0123456789ABCDEF"
+        val bytes = segment.encodeToByteArray()
+        val out = StringBuilder(bytes.size * 3)
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            val char = value.toChar()
+            val unescaped = value < 0x80 && (
+                char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' ||
+                    char == '-' || char == '_' || char == '.' || char == '!' || char == '~' ||
+                    char == '*' || char == '\'' || char == '(' || char == ')'
+                )
+            if (unescaped) {
+                out.append(char)
+            } else {
+                out.append('%')
+                out.append(hex[value shr 4])
+                out.append(hex[value and 0x0F])
+            }
+        }
+        return out.toString()
+    }
 
     /** URI 变成可展示路径：去 scheme/authority，剥掉沙箱前缀，并解码百分号转义。 */
     private fun displayPath(uri: String): String {
