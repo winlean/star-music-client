@@ -13,6 +13,11 @@ import com.zxhhyj.sae.platform.OhosAudioSinkFactory
 import com.zxhhyj.sae.platform.audio.DefaultEffectRackFactory
 import com.zxhhyj.sae.platform.createPcmF32MusicPlayer
 import com.zxhhyj.music.platform.mediaDataSource
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.curl.Curl
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
@@ -20,6 +25,7 @@ import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 
 @OptIn(ExperimentalForeignApi::class)
 fun createStarMusicArkUI(env: napi_env): napi_value {
+    installOhosImageLoader()
     initMainHandler(env)
     initStarKoin()
     AppInitializer.initialize(
@@ -36,4 +42,16 @@ fun createStarMusicArkUI(env: napi_env): napi_value {
         )
     )
     return ComposeArkUIViewController(env) { StarMusicAppContent() }
+}
+
+
+/** OHOS 没有 JVM ServiceLoader，显式把 Ktor/Curl 网络 Fetcher 装进 Coil。 */
+private fun installOhosImageLoader() {
+    SingletonImageLoader.setSafe { context ->
+        ImageLoader.Builder(context)
+            .components {
+                add(KtorNetworkFetcherFactory(httpClient = { HttpClient(Curl) }))
+            }
+            .build()
+    }
 }
