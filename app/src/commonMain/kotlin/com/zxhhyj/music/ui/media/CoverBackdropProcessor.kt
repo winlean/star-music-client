@@ -6,17 +6,16 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.roundToInt
 
 /**
- * 参考 Android 版封面后处理：512 上限、RGB565、3×3 亮度遮罩、150×150、模糊。
- * Android-referenced cover pipeline: 512 cap, RGB565, 3×3 brightness mask, 150×150, blur.
- *
- * 模糊使用 common 的三次 box blur 近似 RenderScript Toolkit.blur；mesh 变形暂未包含。
+ * 参考 Android 版封面后处理：512 上限、RGB565、3×3 亮度遮罩、150×150、mesh 变形、模糊。
+ * Android-referenced cover pipeline: 512 cap, RGB565, 3×3 brightness mask, 150×150, mesh warp,
+ * and Gaussian blur matching RenderScript Toolkit.blur(radius = 25).
  */
 internal object CoverBackdropProcessor {
 
     private const val MAX_SOURCE = 512
     private const val TARGET = 150
-    private const val BLUR_RADIUS = 8
-    private const val BLUR_PASSES = 3
+    private const val BLUR_RADIUS = 25
+    private const val BLUR_SIGMA = 0.4f * BLUR_RADIUS + 0.6f
 
     fun process(source: ImageBitmap, white: Color, black: Color): ImageBitmap {
         val sourceWidth = source.width
@@ -63,9 +62,7 @@ internal object CoverBackdropProcessor {
         pixels = scaleBilinear(pixels, width, height, TARGET, TARGET)
         width = TARGET
         height = TARGET
-        repeat(BLUR_PASSES) {
-            pixels = boxBlur(pixels, width, height, BLUR_RADIUS)
-        }
+        pixels = gaussianBlur(pixels, width, height)
         return imageBitmapFromArgb(width, height, pixels) ?: source
     }
 
@@ -168,50 +165,65 @@ internal object CoverBackdropProcessor {
         }
     }
 
-    private fun boxBlur(source: IntArray, width: Int, height: Int, radius: Int): IntArray {
+    /**
+     * RenderScript Toolkit.blur(radius=25) 的 Gaussian 参数：sigma = radius * 0.4 + 0.6，
+     * 核半径 25（51 个采样点），边界像素重复使用边缘值。
+     */
+    private fun gaussianBlur(source: IntArray, width: Int, height: Int): IntArray {
+        val radius = BLUR_RADIUS
+        val sigma = BLUR_SIGMA.toDouble()
+        val weights = DoubleArray(radius * 2 + 1) { index ->
+            val offset = index - radius
+            kotlin.math.exp(-(offset * offset) / (2.0 * sigma * sigma))
+        }
+        val weightSum = weights.sum()
+        for (index in weights.indices) weights[index] /= weightSum
+
         val horizontal = IntArray(source.size)
-        val result = IntArray(source.size)
-        val diameter = radius * 2 + 1
         for (y in 0 until height) {
-            var sumA = 0; var sumR = 0; var sumG = 0; var sumB = 0
-            for (offset in -radius..radius) {
-                val pixel = source[y * width + offset.coerceIn(0, width - 1)]
-                sumA += pixel ushr 24 and 0xFF
-                sumR += pixel ushr 16 and 0xFF
-                sumG += pixel ushr 8 and 0xFF
-                sumB += pixel and 0xFF
-            }
             for (x in 0 until width) {
+                var alpha = 0.0
+                var red = 0.0
+                var green = 0.0
+                var blue = 0.0
+                for (index in weights.indices) {
+                    val sampleX = (x + index - radius).coerceIn(0, width - 1)
+                    val pixel = source[y * width + sampleX]
+                    val weight = weights[index]
+                    alpha += (pixel ushr 24 and 0xFF) * weight
+                    red += (pixel ushr 16 and 0xFF) * weight
+                    green += (pixel ushr 8 and 0xFF) * weight
+                    blue += (pixel and 0xFF) * weight
+                }
                 horizontal[y * width + x] =
-                    ((sumA / diameter) shl 24) or ((sumR / diameter) shl 16) or
-                        ((sumG / diameter) shl 8) or (sumB / diameter)
-                val remove = source[y * width + (x - radius).coerceIn(0, width - 1)]
-                val add = source[y * width + (x + radius + 1).coerceIn(0, width - 1)]
-                sumA += (add ushr 24 and 0xFF) - (remove ushr 24 and 0xFF)
-                sumR += (add ushr 16 and 0xFF) - (remove ushr 16 and 0xFF)
-                sumG += (add ushr 8 and 0xFF) - (remove ushr 8 and 0xFF)
-                sumB += (add and 0xFF) - (remove and 0xFF)
+                    (alpha.roundToInt().coerceIn(0, 255) shl 24) or
+                        (red.roundToInt().coerceIn(0, 255) shl 16) or
+                        (green.roundToInt().coerceIn(0, 255) shl 8) or
+                        blue.roundToInt().coerceIn(0, 255)
             }
         }
-        for (x in 0 until width) {
-            var sumA = 0; var sumR = 0; var sumG = 0; var sumB = 0
-            for (offset in -radius..radius) {
-                val pixel = horizontal[offset.coerceIn(0, height - 1) * width + x]
-                sumA += pixel ushr 24 and 0xFF
-                sumR += pixel ushr 16 and 0xFF
-                sumG += pixel ushr 8 and 0xFF
-                sumB += pixel and 0xFF
-            }
-            for (y in 0 until height) {
+
+        val result = IntArray(source.size)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var alpha = 0.0
+                var red = 0.0
+                var green = 0.0
+                var blue = 0.0
+                for (index in weights.indices) {
+                    val sampleY = (y + index - radius).coerceIn(0, height - 1)
+                    val pixel = horizontal[sampleY * width + x]
+                    val weight = weights[index]
+                    alpha += (pixel ushr 24 and 0xFF) * weight
+                    red += (pixel ushr 16 and 0xFF) * weight
+                    green += (pixel ushr 8 and 0xFF) * weight
+                    blue += (pixel and 0xFF) * weight
+                }
                 result[y * width + x] =
-                    ((sumA / diameter) shl 24) or ((sumR / diameter) shl 16) or
-                        ((sumG / diameter) shl 8) or (sumB / diameter)
-                val remove = horizontal[(y - radius).coerceIn(0, height - 1) * width + x]
-                val add = horizontal[(y + radius + 1).coerceIn(0, height - 1) * width + x]
-                sumA += (add ushr 24 and 0xFF) - (remove ushr 24 and 0xFF)
-                sumR += (add ushr 16 and 0xFF) - (remove ushr 16 and 0xFF)
-                sumG += (add ushr 8 and 0xFF) - (remove ushr 8 and 0xFF)
-                sumB += (add and 0xFF) - (remove and 0xFF)
+                    (alpha.roundToInt().coerceIn(0, 255) shl 24) or
+                        (red.roundToInt().coerceIn(0, 255) shl 16) or
+                        (green.roundToInt().coerceIn(0, 255) shl 8) or
+                        blue.roundToInt().coerceIn(0, 255)
             }
         }
         return result

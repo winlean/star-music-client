@@ -6,7 +6,6 @@ import com.zxhhyj.sae.domain.model.song.SongBean
 internal object PlaybackGeometry {
     val artworkMaxSize = 384.dp
     const val artworkHeightFraction = 0.48f
-    const val backdropScrimAlpha = 0.72f
 }
 
 internal data class PlaybackSnapshot(

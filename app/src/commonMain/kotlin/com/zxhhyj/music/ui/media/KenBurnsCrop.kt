@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
+import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -85,7 +86,18 @@ private class KenBurnsMotion(
     fun initialCrop(): Crop = Crop(0f, 0f, drawableWidth.toFloat(), drawableHeight.toFloat())
 
     fun ensure(viewport: Size) {
-        if (!initialized || this.viewport != viewport) reset(viewport)
+        if (viewport.width <= 0f || viewport.height <= 0f) return
+        if (!initialized) {
+            reset(viewport)
+            return
+        }
+        if (this.viewport == viewport) return
+        // RandomTransitionGenerator：只有宽高比变化时重新选源矩形，否则从上一段目标矩形继续。
+        val previousTarget = target
+        this.viewport = viewport
+        elapsedMs = 0
+        source = if (sameAspectRatio(previousTarget, viewport)) previousTarget else randomCrop()
+        target = randomCrop()
     }
 
     fun reset(viewport: Size) {
@@ -138,6 +150,14 @@ private class KenBurnsMotion(
         val top = if (heightDiff > 0) random.nextInt(heightDiff) else 0
         return Crop(left.toFloat(), top.toFloat(), width, height)
     }
+
+    private fun sameAspectRatio(rect: Crop, viewport: Size): Boolean {
+        val rectRatio = rect.width / rect.height
+        val viewportRatio = viewport.width / viewport.height
+        return abs(truncate(rectRatio) - truncate(viewportRatio)) <= 0.01f
+    }
+
+    private fun truncate(value: Float): Float = round(value * 1000f) / 1000f
 
     private companion object {
         const val TRANSITION_MS = 3000L

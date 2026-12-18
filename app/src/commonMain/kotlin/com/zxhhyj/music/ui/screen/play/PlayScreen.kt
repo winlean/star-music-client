@@ -161,9 +161,7 @@ fun PlayScreen(
                         .fillMaxSize()
                         .alpha(if (active) 1f else 0f),
                     albumUrl = song?.coverUrl,
-                    whiteObscuration = StarTheme.colors.scrim.copy(alpha = PlaybackGeometry.backdropScrimAlpha),
-                    blackObscuration = StarTheme.colors.scrim.copy(alpha = PlaybackGeometry.backdropScrimAlpha),
-                    paused = !active || paused,
+                    paused = !active,
                 )
             }
             AppScaffold(
