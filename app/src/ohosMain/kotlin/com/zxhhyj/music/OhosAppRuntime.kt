@@ -50,7 +50,18 @@ private fun installOhosImageLoader() {
     SingletonImageLoader.setSafe { context ->
         ImageLoader.Builder(context)
             .components {
-                add(KtorNetworkFetcherFactory(httpClient = { HttpClient(Curl) }))
+                add(
+                    KtorNetworkFetcherFactory(
+                        httpClient = {
+                            HttpClient(Curl) {
+                                engine {
+                                    // OHOS 的 libcurl 不会自动使用系统 CA；使用系统 cacert.pem。
+                                    caInfo = "/etc/ssl/certs/cacert.pem"
+                                }
+                            }
+                        },
+                    ),
+                )
             }
             .build()
     }
