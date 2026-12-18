@@ -158,13 +158,14 @@ internal fun PlaybackProgress(playback: PlaybackSnapshot, active: Boolean) {
                 stateDescription = "$progressText / $durationText"
             },
             colors = AppSliderColors(
-                thumb = colors.onSurface,
-                activeTrack = colors.onSurface,
-                inactiveTrack = colors.disabledContainer,
-                disabledThumb = colors.onSurfaceDisabled,
-                disabledActiveTrack = colors.disabledContainer,
-                disabledInactiveTrack = colors.disabledContainer,
+                thumb = colors.onArtwork,
+                activeTrack = colors.onArtwork,
+                inactiveTrack = colors.onArtwork.copy(alpha = 0.2f),
+                disabledThumb = colors.onArtwork,
+                disabledActiveTrack = colors.onArtwork.copy(alpha = 0.2f),
+                disabledInactiveTrack = colors.onArtwork.copy(alpha = 0.2f),
             ),
+            legacyArtwork = true,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(progressText, color = colors.onSurfaceVariant, style = StarTheme.typography.caption)

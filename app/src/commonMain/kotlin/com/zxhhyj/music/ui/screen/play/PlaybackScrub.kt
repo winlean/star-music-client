@@ -1,5 +1,13 @@
 package com.zxhhyj.music.ui.screen.play
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -8,10 +16,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.ui.basic.AppContinuousSlider
 import com.zxhhyj.ui.basic.AppSliderColors
+import kotlin.math.roundToInt
 
 internal data class PlaybackScrubTrack(val song: PlaybackSongKey, val index: Int)
 
@@ -57,17 +74,33 @@ internal class PlaybackScrubUi(
     private val discard: () -> Unit,
 ) {
     @Composable
-    fun Slider(modifier: Modifier, colors: AppSliderColors) {
+    fun Slider(
+        modifier: Modifier,
+        colors: AppSliderColors,
+        legacyArtwork: Boolean = false,
+    ) {
         key(track, enabled) {
-            AppContinuousSlider(
-                value = fraction,
-                enabled = enabled,
-                onValueChange = updatePreview,
-                onValueChangeFinished = finish,
-                onValueChangeCancelled = discard,
-                modifier = modifier,
-                colors = colors,
-            )
+            if (legacyArtwork) {
+                LegacyArtworkSlider(
+                    fraction = fraction,
+                    enabled = enabled,
+                    modifier = modifier,
+                    colors = colors,
+                    onValueChange = updatePreview,
+                    onValueChangeFinished = finish,
+                    onValueChangeCancelled = discard,
+                )
+            } else {
+                AppContinuousSlider(
+                    value = fraction,
+                    enabled = enabled,
+                    onValueChange = updatePreview,
+                    onValueChangeFinished = finish,
+                    onValueChangeCancelled = discard,
+                    modifier = modifier,
+                    colors = colors,
+                )
+            }
         }
     }
 }
@@ -110,6 +143,66 @@ internal fun rememberPlaybackScrub(
         },
         discard = draft::discard,
     )
+}
+
+/**
+ * Gitee star-music 播放页的进度条外观：6dp 轨道、16dp 纯白滑块、2dp 阴影。
+ * 交互和语义仍由透明的 [AppContinuousSlider] 负责；它原有 20dp 玻璃/按压光晕不用于播放页。
+ */
+@Composable
+private fun LegacyArtworkSlider(
+    fraction: Float,
+    enabled: Boolean,
+    modifier: Modifier,
+    colors: AppSliderColors,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onValueChangeCancelled: () -> Unit,
+) {
+    val value = fraction.coerceIn(0f, 1f)
+    val thumbSize = 16.dp
+    BoxWithConstraints(
+        modifier = modifier.height(48.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val thumbPx = with(LocalDensity.current) { thumbSize.toPx() }
+        val travelPx = (constraints.maxWidth - thumbPx).coerceAtLeast(0f)
+        val thumbColor = if (enabled) colors.thumb else colors.disabledThumb
+        val activeColor = if (enabled) colors.activeTrack else colors.disabledActiveTrack
+        val inactiveColor = if (enabled) colors.inactiveTrack else colors.disabledInactiveTrack
+
+        Canvas(Modifier.matchParentSize()) {
+            val radius = thumbPx / 2f
+            val centerY = size.height / 2f
+            val stroke = 6.dp.toPx()
+            drawLine(inactiveColor, Offset(0f, centerY), Offset(size.width, centerY), stroke, StrokeCap.Round)
+            if (enabled) {
+                drawLine(
+                    activeColor,
+                    Offset(0f, centerY),
+                    Offset(radius + travelPx * value, centerY),
+                    stroke,
+                    StrokeCap.Round,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((travelPx * value).roundToInt(), 0) }
+                .size(thumbSize)
+                .shadow(2.dp, CircleShape, clip = false)
+                .background(thumbColor, CircleShape),
+        )
+        AppContinuousSlider(
+            value = value,
+            enabled = enabled,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            onValueChangeCancelled = onValueChangeCancelled,
+            colors = colors,
+            modifier = Modifier.matchParentSize().alpha(0f),
+        )
+    }
 }
 
 private fun Float.toPositionMs(durationMs: Int): Int = (toDouble() * durationMs).toInt().coerceIn(0, durationMs)
