@@ -317,7 +317,7 @@ export class LocalMediaBridge {
       const business = error as BusinessError;
       // 部分 HUKS 版本在 key 不存在时抛 12000011，而不是返回 false；这是首次登录的正常路径。
       if (business === undefined || business === null || business.code !== CODE_HUKS_KEY_NOT_EXIST) {
-        throw error;
+        throw new Error(describeError(error as Error));
       }
     }
     if (exists) {
