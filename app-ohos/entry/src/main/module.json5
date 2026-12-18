@@ -15,6 +15,10 @@
     "pages": "$profile:main_pages",
     "requestPermissions": [
       {
+        // 登录、曲库和媒体接口需要访问网络。
+        "name": "ohos.permission.INTERNET"
+      },
+      {
         // 持久化 Picker 返回的文件授权，重启后无需重新选择（本地媒体库引用原文件，不复制）。
         "name": "ohos.permission.FILE_ACCESS_PERSIST"
       }
