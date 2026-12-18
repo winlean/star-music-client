@@ -56,3 +56,6 @@ hs_err_pid*.log
 
 # ---- Web/原生构建使用的隔离用户目录（Kotlin/Yarn 缓存）----
 /.home/
+
+# DevEco 自动生成的本地 HarmonyOS 签名配置（含签名路径与密钥信息，不入库）
+/app-ohos/.sign/
