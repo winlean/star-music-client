@@ -489,7 +489,8 @@ export class LocalMediaBridge {
       if (!isAudio(relative)) {
         continue;
       }
-      this.addEntry(`${baseUri}${relative}`, entries, seen, failed);
+      // 与文件选择器保持同一种 URI 编码，让「文件夹内文件」和「单独选同一文件」拥有相同 itemKey。
+      this.addEntry(`${baseUri}${encodeRelativePath(relative)}`, entries, seen, failed);
     }
   }
 
@@ -565,6 +566,11 @@ function decodeName(name: string): string {
   } catch (error) {
     return name;
   }
+}
+
+/** 只编码路径段，保留相对路径中的 /；与 DocumentViewPicker 返回的 URI 形式一致。 */
+function encodeRelativePath(path: string): string {
+  return path.split('/').map((segment: string): string => encodeURIComponent(segment)).join('/');
 }
 
 /**
