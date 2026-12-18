@@ -135,6 +135,34 @@ class PlaybackEngineTest {
     }
 
     @Test
+    fun seekingLocalProcFdSourceReacquiresAFreshFdByResolvingAgain() {
+        val player = FakeMusicPlayer()
+        val song = MediaItem(MediaItemRef("local", "file://song.flac"), name = "Song")
+        var resolutions = 0
+        val engine = DefaultPlaybackEngine(
+            player,
+            {
+                resolutions++
+                ProviderResult.Success(PlaybackSource(uri = "/proc/self/fd/${100 + resolutions}"))
+            },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        try {
+            engine.play(listOf(song), 0)
+            assertEquals(1, resolutions)
+            assertEquals("/proc/self/fd/101", player.preparedSource.value?.uri)
+
+            engine.seekTo(52_000)
+
+            assertEquals(2, resolutions)
+            assertEquals("/proc/self/fd/102", player.preparedSource.value?.uri)
+            assertEquals("/proc/self/fd/102" to 52_000, player.seeks.value.last())
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
     fun staleResolverResultCannotPrepareEvenWhenReselectingTheSameRef() {
         val player = FakeMusicPlayer()
         val resolver = ControlledResolver()
