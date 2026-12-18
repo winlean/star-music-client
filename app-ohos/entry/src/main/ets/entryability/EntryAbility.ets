@@ -24,6 +24,12 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
+      // 2in1 自由窗口：隐藏系统标题栏中的应用图标和名称，只保留右上角三键，页面延伸到原标题栏区域。
+      try {
+        windowStage.getMainWindowSync().setWindowDecorVisible(false);
+      } catch (error) {
+        hilog.warn(DOMAIN, 'testTag', 'Window decoration immersive mode is unavailable: %{public}s', JSON.stringify(error));
+      }
     });
   }
 

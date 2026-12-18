@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -96,7 +98,7 @@ internal fun MainAppScaffold(
         windowInsets = WindowInsets(0, 0, 0, 0),
         adaptiveContent = false,
         gutter = false,
-        contentModifier = Modifier.statusBarsPadding().displayCutoutPadding(),
+        contentModifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
         insetPaddingValues = PaddingValues(bottom = StarTheme.sizes.itemVerticalPadding),
         navigationContent = { layout ->
             if (layout.navigation == StarNavigationMode.Bottom) {
