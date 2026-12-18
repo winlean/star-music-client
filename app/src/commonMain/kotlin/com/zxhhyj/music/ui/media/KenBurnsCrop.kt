@@ -1,6 +1,8 @@
 package com.zxhhyj.music.ui.media
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,21 +11,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
 import kotlin.math.round
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
  * KenBurnsView 的逐帧等价实现：按参考库的随机裁切矩形算法生成源/目标矩形，线性插值。
- * Frame-equivalent KenBurnsView: random crop rects generated with the reference algorithm, linearly interpolated.
+ * 每帧只更新 graphicsLayer 的缩放和位移，让 150px 的模糊封面由渲染层变换，而不是在 Canvas 里重采样整屏。
+ * Frame-equivalent KenBurnsView; only the graphicsLayer transform changes per frame instead of resampling
+ * the full-screen image on a Canvas.
  */
 @Composable
 internal fun KenBurnsCrop(
@@ -49,20 +54,30 @@ internal fun KenBurnsCrop(
         }
     }
 
-    Canvas(modifier = modifier.onSizeChanged { viewport = it.toSize() }) {
-        if (viewport.width <= 0f || viewport.height <= 0f) return@Canvas
-        val current = crop
-        val left = current.left.roundToInt().coerceIn(0, (bitmap.width - 1).coerceAtLeast(0))
-        val top = current.top.roundToInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
-        val width = current.width.roundToInt().coerceIn(1, bitmap.width - left)
-        val height = current.height.roundToInt().coerceIn(1, bitmap.height - top)
-        drawImage(
-            image = bitmap,
-            srcOffset = IntOffset(left, top),
-            srcSize = IntSize(width, height),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            filterQuality = FilterQuality.Medium,
+    Box(
+        modifier = modifier
+            .onSizeChanged { viewport = it.toSize() }
+            .clipToBounds(),
+    ) {
+        val density = LocalDensity.current
+        val bitmapWidth = with(density) { bitmap.width.toDp() }
+        val bitmapHeight = with(density) { bitmap.height.toDp() }
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .requiredSize(bitmapWidth, bitmapHeight)
+                .graphicsLayer {
+                    val current = crop
+                    if (current.width <= 0f || current.height <= 0f) return@graphicsLayer
+                    val scale = minOf(viewport.width / current.width, viewport.height / current.height)
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    translationX = -current.left * scale
+                    translationY = -current.top * scale
+                },
         )
     }
 }
