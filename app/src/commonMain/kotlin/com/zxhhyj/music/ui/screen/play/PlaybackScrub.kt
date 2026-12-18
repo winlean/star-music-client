@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,11 @@ import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.ui.basic.AppContinuousSlider
 import com.zxhhyj.ui.basic.AppSliderColors
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class PlaybackScrubTrack(val song: PlaybackSongKey, val index: Int)
@@ -42,12 +48,20 @@ internal class PlaybackScrubDraft(private val track: PlaybackScrubTrack?) {
     var fraction by mutableStateOf<Float?>(null)
         private set
 
+    /** 松手后等待播放器把 progress 更新到目标值；期间继续显示目标位置，避免先弹回旧进度。 */
+    var heldFraction by mutableStateOf<Float?>(null)
+        private set
+
     fun preview(value: Float) {
-        if (!disposed && track != null && value.isFinite()) fraction = value.coerceIn(0f, 1f)
+        if (!disposed && track != null && value.isFinite()) {
+            fraction = value.coerceIn(0f, 1f)
+            heldFraction = null
+        }
     }
 
     fun discard() {
         fraction = null
+        heldFraction = null
     }
 
     fun dispose() {
@@ -57,9 +71,17 @@ internal class PlaybackScrubDraft(private val track: PlaybackScrubTrack?) {
 
     fun finish(currentTrack: PlaybackScrubTrack?, durationMs: Int, enabled: Boolean): Int? {
         val target = fraction
-        discard()
-        if (target == null || !enabled || durationMs <= 0 || track != currentTrack) return null
+        fraction = null
+        if (target == null || !enabled || durationMs <= 0 || track != currentTrack) {
+            heldFraction = null
+            return null
+        }
+        heldFraction = target
         return target.toPositionMs(durationMs)
+    }
+
+    fun releaseHold(fraction: Float) {
+        if (heldFraction == fraction) heldFraction = null
     }
 }
 
@@ -119,10 +141,26 @@ internal fun rememberPlaybackScrub(
     val draft = remember(track, enabled) { PlaybackScrubDraft(track) }
     val latestTrack by rememberUpdatedState(track)
     val latestEnabled by rememberUpdatedState(enabled)
+    val latestProgress by rememberUpdatedState(progress)
     DisposableEffect(draft) {
         onDispose { draft.dispose() }
     }
-    val preview = draft.fraction
+    val held = draft.heldFraction
+    LaunchedEffect(held, duration) {
+        val target = held ?: return@LaunchedEffect
+        val targetMs = target.toPositionMs(duration)
+        if (abs(latestProgress - targetMs) <= HOLD_MATCH_TOLERANCE_MS) {
+            draft.releaseHold(target)
+            return@LaunchedEffect
+        }
+        withTimeoutOrNull(HOLD_TIMEOUT_MS) {
+            snapshotFlow { latestProgress }
+                .filter { abs(it - targetMs) <= HOLD_MATCH_TOLERANCE_MS }
+                .first()
+        }
+        draft.releaseHold(target)
+    }
+    val preview = draft.fraction ?: held
 
     return PlaybackScrubUi(
         positionMs = preview?.toPositionMs(duration) ?: progress,
@@ -204,5 +242,8 @@ private fun LegacyArtworkSlider(
         )
     }
 }
+
+private const val HOLD_MATCH_TOLERANCE_MS = 150
+private const val HOLD_TIMEOUT_MS = 1_000L
 
 private fun Float.toPositionMs(durationMs: Int): Int = (toDouble() * durationMs).toInt().coerceIn(0, durationMs)

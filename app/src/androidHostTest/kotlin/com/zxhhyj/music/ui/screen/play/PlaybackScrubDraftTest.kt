@@ -15,7 +15,27 @@ class PlaybackScrubDraftTest {
         assertEquals(0.75f, draft.fraction)
         assertEquals(3_000, draft.finish(track, durationMs = 4_000, enabled = true))
         assertNull(draft.fraction)
+        assertEquals(0.75f, draft.heldFraction)
         assertNull(draft.finish(track, durationMs = 4_000, enabled = true))
+        assertNull(draft.heldFraction)
+    }
+
+    @Test
+    fun releaseHoldOnlyClearsMatchingTarget() {
+        val draft = PlaybackScrubDraft(track)
+        draft.preview(0.75f)
+        assertEquals(3_000, draft.finish(track, durationMs = 4_000, enabled = true))
+
+        draft.releaseHold(0.25f)
+        assertEquals(0.75f, draft.heldFraction)
+        draft.releaseHold(0.75f)
+        assertNull(draft.heldFraction)
+
+        draft.preview(0.5f)
+        assertEquals(2_000, draft.finish(track, durationMs = 4_000, enabled = true))
+        draft.preview(0.25f)
+        assertNull(draft.heldFraction)
+        assertEquals(0.25f, draft.fraction)
     }
 
     @Test
