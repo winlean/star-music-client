@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { fileIo, fileShare, ListFileOptions, picker } from '@kit.CoreFileKit';
+import { fileIo, fileShare, fileUri, ListFileOptions, picker } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { http } from '@kit.NetworkKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -423,9 +423,7 @@ export class LocalMediaBridge {
         continue;
       }
       try {
-        if (!fileIo.accessSync(uri)) {
-          missing.push(uri);
-        }
+        fileIo.statSync(uri);
       } catch (error) {
         missing.push(uri);
       }
@@ -455,20 +453,43 @@ export class LocalMediaBridge {
   private expandFolder(folderUri: string, entries: Entry[], seen: Set<string>, failed: string[]): void {
     const directoryUri = folderUri.endsWith('/') ? folderUri : `${folderUri}/`;
     const listOptions: ListFileOptions = { recursion: true };
-    let names: string[];
-    try {
-      names = fileIo.listFileSync(directoryUri, listOptions);
-    } catch (error) {
-      hilog.error(DOMAIN, TAG, 'list failed for %{public}s: %{public}s', directoryUri, describeError(error as Error));
+    let names: string[] = [];
+    let listed = false;
+    const targets: string[] = [directoryUri];
+    if (!folderUri.endsWith('/')) {
+      targets.push(folderUri);
+    }
+    for (const target of targets) {
+      try {
+        names = fileIo.listFileSync(target, listOptions);
+        listed = true;
+        break;
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'list failed for %{public}s: %{public}s', target, describeError(error as Error));
+      }
+    }
+    if (!listed) {
+      try {
+        // 云盘/第三方文件管理器 URI 的 authority 指向 provider，不能直接 list；FileUri.path 指向可供本进程读取的映射路径。
+        const path = new fileUri.FileUri(folderUri).path;
+        names = fileIo.listFileSync(path, listOptions);
+        listed = true;
+        hilog.info(DOMAIN, TAG, 'listed folder through FileUri path: %{public}s', path);
+      } catch (error) {
+        hilog.error(DOMAIN, TAG, 'list failed for %{public}s: %{public}s', folderUri, describeError(error as Error));
+      }
+    }
+    if (!listed) {
       failed.push(folderUri);
       return;
     }
+    const baseUri = directoryUri;
     for (const name of names) {
       const relative = name.startsWith('/') ? name.substring(1) : name;
       if (!isAudio(relative)) {
         continue;
       }
-      this.addEntry(`${directoryUri}${relative}`, entries, seen, failed);
+      this.addEntry(`${baseUri}${relative}`, entries, seen, failed);
     }
   }
 
