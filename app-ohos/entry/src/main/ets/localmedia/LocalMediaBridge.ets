@@ -33,6 +33,8 @@ const AUDIO_SUFFIXES: string[] = [
 const AUDIO_FILTER: string = AUDIO_SUFFIXES.map((suffix: string) => `.${suffix}`).join(',');
 /** 用户取消选择时系统返回的错误码。 / Error code the system returns when the user cancels. */
 const CODE_USER_CANCELLED: number = 13900042;
+/** HUKS 查询不存在的 key 时返回的错误码。 / HUKS error when the queried key does not exist. */
+const CODE_HUKS_KEY_NOT_EXIST: number = 12000011;
 /** fd 租约：交给 Kotlin 的路径只需活到对方把文件真正打开为止。 */
 const FD_LEASE_MS: number = 30_000;
 const FD_SWEEP_MS: number = 10_000;
@@ -308,7 +310,17 @@ export class LocalMediaBridge {
 
   private async ensureCredentialKey(alias: string): Promise<void> {
     const empty: huks.HuksOptions = { properties: [] };
-    if (await huks.isKeyItemExist(alias, empty)) {
+    let exists = false;
+    try {
+      exists = await huks.isKeyItemExist(alias, empty);
+    } catch (error) {
+      const business = error as BusinessError;
+      // 部分 HUKS 版本在 key 不存在时抛 12000011，而不是返回 false；这是首次登录的正常路径。
+      if (business === undefined || business === null || business.code !== CODE_HUKS_KEY_NOT_EXIST) {
+        throw error;
+      }
+    }
+    if (exists) {
       return;
     }
     const properties: huks.HuksParam[] = [
