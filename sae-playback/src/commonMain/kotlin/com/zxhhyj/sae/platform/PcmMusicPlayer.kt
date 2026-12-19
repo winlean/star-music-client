@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 
@@ -161,6 +163,7 @@ private sealed interface Command<out D : AudioDecoder> {
     data class Loaded<D : AudioDecoder>(val requestId: Long, val track: PcmTrack<D>) : Command<D>
     data class Failed(val requestId: Long, val error: Throwable) : Command<Nothing>
     data class SinkFailed(val generation: Long, val error: Throwable) : Command<Nothing>
+    object Clear : Command<Nothing>
 }
 
 private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
@@ -221,6 +224,10 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
 
     override fun seekTo(position: Int) {
         commands.trySend(Command.Seek(position.coerceAtLeast(0)))
+    }
+
+    override fun clearSource() {
+        commands.trySend(Command.Clear)
     }
 
     override fun release() {
@@ -292,6 +299,15 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     try {
                         clearAudio()
                     } finally {
+                        withContext(NonCancellable) {
+                            val lastSource = source
+                            if (lastSource != null) {
+                                try {
+                                    dataSource.releaseSource(lastSource)
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        }
                         _pauseFlow.value = true
                         rack.release()
                     }
@@ -299,7 +315,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             }
         }
 
-        private fun handle(command: Command<D>) {
+        private suspend fun handle(command: Command<D>) {
             try {
                 when (command) {
                     is Command.Prepare -> {
@@ -325,6 +341,16 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     is Command.Loaded -> install(command)
                     is Command.Failed -> if (intent.finishLoad(command.requestId)) fail(command.error)
                     is Command.SinkFailed -> if (command.generation == sinkGeneration && sink != null) fail(command.error)
+                    is Command.Clear -> {
+                        loadJob?.cancel()
+                        loadJob = null
+                        intent.stop()
+                        clearAudio()
+                        source?.let { dataSource.releaseSource(it) }
+                        source = null
+                        _songDurationFlow.value = 0
+                        _currentProgressFlow.value = 0
+                    }
                 }
                 _pauseFlow.value = !intent.playing
             } catch (error: CancellationException) {
@@ -334,9 +360,12 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             }
         }
 
-        private fun load(next: PlaybackSource, positionMs: Int, crossfade: Boolean, refreshMetadata: Boolean = false) {
+        private suspend fun load(next: PlaybackSource, positionMs: Int, crossfade: Boolean, refreshMetadata: Boolean = false) {
+            val previous = source
             val requestId = intent.beginLoad()
             loadJob?.cancel()
+            loadJob = null
+            if (previous != null && previous != next) dataSource.releaseSource(previous)
             source = next
             fadeOnArrival = crossfade
             if (!crossfade) clearAudio()
@@ -398,7 +427,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             _currentProgressFlow.value = loaded.track.startMs
         }
 
-        private fun pump(): Boolean {
+        private suspend fun pump(): Boolean {
             try {
                 val active = checkNotNull(current)
                 updateProgress(active)
@@ -514,12 +543,13 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             }
         }
 
-        private fun fail(error: Throwable) {
+        private suspend fun fail(error: Throwable) {
             loadJob?.cancel()
             loadJob = null
             intent.stop()
             _pauseFlow.value = true
             runCatching { clearAudio() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
+            source?.let { dataSource.releaseSource(it) }
             val classified = PlaybackErrorClassifier.fromPcmFailure(
                 error = error,
                 expiresAtEpochMs = source?.expiresAtEpochMs,

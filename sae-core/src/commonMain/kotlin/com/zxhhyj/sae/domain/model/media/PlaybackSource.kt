@@ -12,4 +12,9 @@ data class PlaybackSource(
     val mimeType: String? = null,
     val expiresAtEpochMs: Long? = null,
     val cacheKey: String? = null,
+    /**
+     * 当 [uri] 只是临时打开句柄（例如鸿蒙 `/proc/self/fd/<fd>`）时，保留可重新解析的原始
+     * 本地条目 URI；句柄释放或过期后用它换取新的句柄。普通播放地址无需填写。
+     */
+    val reopenUri: String? = null,
 )

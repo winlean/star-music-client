@@ -6,6 +6,7 @@ import com.zxhhyj.music.app.startup.StartupPipeline
 import com.zxhhyj.music.app.startup.StartupStep
 import com.zxhhyj.music.domain.auth.AuthController
 import com.zxhhyj.music.data.library.libraryData
+import com.zxhhyj.music.data.cache.AppCache
 import com.zxhhyj.music.data.local.kv.KeyValueStores
 import com.zxhhyj.music.data.media.installMediaSourceFactories
 import com.zxhhyj.music.data.settings.settingsStore
@@ -89,6 +90,7 @@ object AppInitializer {
 
 /** 预载键值库与播放记录。 / Preloads key-value stores and playback records. */
 internal suspend fun preloadKeyValueStores() {
+    AppCache.preload()
     settingsStore.preload()
     AuthController.preloadStore()
     KeyValueStores.preloadAll()

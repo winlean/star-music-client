@@ -115,6 +115,39 @@ class PcmMusicPlayerTest {
     }
 
     @Test
+    fun sourceLeaseIsReleasedOnSwitchAndClearButReusedBySeek() = runTest {
+        val released = mutableListOf<String>()
+        val dataSource = object : MediaDataSource {
+            override suspend fun localize(source: PlaybackSource, onProgress: (Float?) -> Unit): String = source.uri
+            override suspend fun open(source: PlaybackSource, offset: Long): MediaReadSession =
+                error("Expected localize, not open")
+            override suspend fun releaseSource(source: PlaybackSource) {
+                released += source.uri
+            }
+            override fun listCachedFiles(): Map<String, String> = emptyMap()
+        }
+        val fixture = fixture(Kind.F32, dataSource = dataSource)
+        try {
+            fixture.player.prepare(PlaybackSource("old"), true)
+            settle()
+            fixture.player.seekTo(2_000)
+            settle()
+            assertTrue(released.isEmpty(), "Seeking the same source must keep its lease")
+
+            fixture.player.prepare(PlaybackSource("new"), true)
+            settle()
+            assertEquals(listOf("old"), released)
+
+            fixture.player.clearSource()
+            settle()
+            assertEquals(listOf("old", "new"), released)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
     fun latestLoadKeepsLatestPlayIntentAndStaleLocalizationCannotOpenDecoder() = runTest {
         for (kind in Kind.entries) {
             val pending = mutableListOf<Continuation<String>>()

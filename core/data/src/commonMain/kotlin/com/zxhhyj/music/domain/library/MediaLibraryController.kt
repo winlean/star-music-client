@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.zxhhyj.music.data.library.libraryData
 import com.zxhhyj.music.data.auth.StarMusicAuthRepository
+import com.zxhhyj.music.data.cache.AppCache
+import com.zxhhyj.music.data.cache.CachePolicy
+import com.zxhhyj.music.data.cache.CachedResource
 import com.zxhhyj.sae.data.media.DefaultMediaEngine
 import com.zxhhyj.sae.data.media.IndexedMediaSnapshot
 import com.zxhhyj.sae.data.media.cache.playbackCacheKey
@@ -36,6 +39,7 @@ import com.zxhhyj.music.domain.settings.SongSortEnum
 import com.zxhhyj.music.platform.PlatformLog
 import com.zxhhyj.music.platform.mediaDataSource
 import com.zxhhyj.music.platform.mediaLibrary
+import com.zxhhyj.sae.util.StableHash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.serializer
 
 /** 媒体源命令、目录查询与播放解析的统一入口。/ Unified source commands, catalog queries and playback resolution. */
 object MediaLibraryController {
@@ -186,6 +191,7 @@ object MediaLibraryController {
 
     suspend fun removeSource(sourceId: String) {
         // 歌单与隐藏项保留原引用，来源删除不重写用户数据。/ Source removal does not rewrite playlist or hidden references.
+        cloudLibrarySyncCache(sourceId).invalidate()
         mediaEngine.removeSource(sourceId)
         refreshCatalog()
     }
@@ -196,7 +202,11 @@ object MediaLibraryController {
 
     suspend fun scan(sourceId: String): ScanResult = commitAndProject { mediaEngine.scan(sourceId) }
 
-    suspend fun syncStarMusicCloud(): ScanResult? = cloudSyncLock.withLock {
+    /**
+     * 云曲库同步。默认强制刷新；后台自动同步显式传 force=false，在近期成功过时复用本地索引。
+     * 本地索引是展示用的快照，启动后台同步和缓存命中都不会把它清空。
+     */
+    suspend fun syncStarMusicCloud(force: Boolean = true): ScanResult? = cloudSyncLock.withLock {
         indexFailure()?.let { return@withLock it }
         val user = StarMusicAuthRepository.user
         val server = StarMusicAuthRepository.sessionServerUrl
@@ -213,6 +223,7 @@ object MediaLibraryController {
             PlayerManager.removePermanentlyDeleted(ref)
         }
         for (source in obsolete) {
+            cloudLibrarySyncCache(source.id).invalidate()
             setSourceEnabled(source.id, false)
             try {
                 removeSource(source.id)
@@ -224,8 +235,23 @@ object MediaLibraryController {
         }
         if (target == null) return@withLock null
         if (sources.value.none { it.id == target.id && it.enabled }) addSource(target)
-        scan(target.id)
+        val cache = cloudLibrarySyncCache(target.id)
+        if (!force && cache.peek()?.isFresh(AppCache.registry.nowEpochMs()) == true) {
+            return@withLock null
+        }
+        val result = scan(target.id)
+        if (result is ScanResult.Committed) {
+            cache.refresh(force = true) { AppCache.registry.nowEpochMs() }
+        }
+        result
     }
+
+    private fun cloudLibrarySyncCache(targetId: String): CachedResource<Long> =
+        AppCache.registry.resource(
+            key = "cloud.library.synced.${StableHash.sha256Hex(targetId)}",
+            serializer = Long.serializer(),
+            policy = CachePolicy(freshForMs = CLOUD_LIBRARY_SYNC_FRESH_MS),
+        )
 
     suspend fun importLocalPaths(paths: List<String>): ScanResult {
         indexFailure()?.let { return it }
@@ -340,6 +366,9 @@ object MediaLibraryController {
 }
 
 private fun SongBean.libraryRef() = MediaItemRef(sourceId ?: LOCAL_MEDIA_SOURCE_ID, data)
+
+/** 启动后台同步的防重复窗口；手动刷新始终绕过。 */
+private const val CLOUD_LIBRARY_SYNC_FRESH_MS: Long = 15L * 60 * 1000
 
 /**
  * 切号时要移出播放队列的引用。

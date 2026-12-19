@@ -27,10 +27,10 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'StarMusicMedia';
 const KIND_DIRECTORY: number = 1;
 const MAX_SELECTION: number = 500;
-const AUDIO_SUFFIXES: string[] = [
-  'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'wma', 'ape', 'alac', 'aiff', 'aif', 'mka', 'dsf', 'dff',
+/** 兼容旧调用方的兜底；正常由 Kotlin PlaybackFormats 随 pick/expand 请求传 suffixes。 */
+const FALLBACK_AUDIO_SUFFIXES: string[] = [
+  'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'aiff', 'aif', 'mka',
 ];
-const AUDIO_FILTER: string = AUDIO_SUFFIXES.map((suffix: string) => `.${suffix}`).join(',');
 /** 用户取消选择时系统返回的错误码。 / Error code the system returns when the user cancels. */
 const CODE_USER_CANCELLED: number = 13900042;
 /** HUKS 查询不存在的 key 时返回的错误码。 / HUKS error when the queried key does not exist. */
@@ -43,6 +43,7 @@ const FD_MAX: number = 32;
 interface Request {
   op: string;
   kind?: number;
+  suffixes?: string[];
   uri?: string;
   uris?: string[];
   method?: string;
@@ -84,7 +85,7 @@ class FdLease {
   }
 }
 
-/** 按 URI 复用打开的 fd，空闲超时后关闭；解码器自己拿到的 fd 不受影响。 */
+/** 按 URI 复用打开的 fd，空闲超时后关闭。返回的 /proc 路径只是一次性打开句柄，不能缓存后重开。 */
 class FdPool {
   private leases: Map<string, FdLease> = new Map<string, FdLease>();
 
@@ -166,13 +167,13 @@ export class LocalMediaBridge {
     const request = JSON.parse(requestJson) as Request;
     hilog.info(DOMAIN, TAG, 'op=%{public}s', request.op);
     if (request.op === 'pick') {
-      await this.doPick(requestId, request.kind === undefined ? 0 : request.kind);
+      await this.doPick(requestId, request.kind === undefined ? 0 : request.kind, suffixesOf(request));
       return;
     }
     if (request.op === 'expand') {
       const entries: Entry[] = [];
       const failed: string[] = [];
-      this.expandInto(request.uris === undefined ? [] : request.uris, entries, failed);
+      this.expandInto(request.uris === undefined ? [] : request.uris, entries, failed, suffixesOf(request));
       hilog.info(DOMAIN, TAG, 'expanded to %{public}d file(s), failed %{public}d', entries.length, failed.length);
       reply(requestId, { status: 'ok', entries: entries, failed: failed });
       return;
@@ -334,10 +335,10 @@ export class LocalMediaBridge {
     await huks.generateKeyItem(alias, { properties: properties });
   }
 
-  private async doPick(requestId: number, kind: number): Promise<void> {
+  private async doPick(requestId: number, kind: number, suffixes: string[]): Promise<void> {
     let uris: string[];
     try {
-      uris = await this.select(kind);
+      uris = await this.select(kind, suffixes);
     } catch (error) {
       const business = error as BusinessError;
       if (business !== undefined && business !== null && business.code === CODE_USER_CANCELLED) {
@@ -358,14 +359,15 @@ export class LocalMediaBridge {
     reply(requestId, { status: 'selected', paths: uris });
   }
 
-  private async select(kind: number): Promise<string[]> {
+  private async select(kind: number, suffixes: string[]): Promise<string[]> {
     const options = new picker.DocumentSelectOptions();
     options.maxSelectNumber = kind === KIND_DIRECTORY ? 1 : MAX_SELECTION;
     if (kind === KIND_DIRECTORY) {
       options.selectMode = picker.DocumentSelectMode.FOLDER;
     } else {
       options.selectMode = picker.DocumentSelectMode.FILE;
-      options.fileSuffixFilters = [`Audio|${AUDIO_FILTER}`];
+      const audioFilter = suffixes.map((suffix: string) => `.${suffix}`).join(',');
+      options.fileSuffixFilters = [`Audio|${audioFilter}`];
     }
     const documentPicker = new picker.DocumentViewPicker(this.context);
     return await documentPicker.select(options);
@@ -433,13 +435,13 @@ export class LocalMediaBridge {
   }
 
   /** 把文件/文件夹 URI 展开成音频文件列表；文件夹递归，读不出来的 URI 记进 failed。 */
-  private expandInto(uris: string[], entries: Entry[], failed: string[]): void {
+  private expandInto(uris: string[], entries: Entry[], failed: string[], suffixes: string[]): void {
     const seen: Set<string> = new Set<string>();
     for (const uri of uris) {
       try {
         const info = fileIo.statSync(uri);
         if (info.isDirectory()) {
-          this.expandFolder(uri, entries, seen, failed);
+          this.expandFolder(uri, entries, seen, failed, suffixes);
         } else {
           this.addEntry(uri, entries, seen, failed);
         }
@@ -450,7 +452,7 @@ export class LocalMediaBridge {
     }
   }
 
-  private expandFolder(folderUri: string, entries: Entry[], seen: Set<string>, failed: string[]): void {
+  private expandFolder(folderUri: string, entries: Entry[], seen: Set<string>, failed: string[], suffixes: string[]): void {
     const directoryUri = folderUri.endsWith('/') ? folderUri : `${folderUri}/`;
     const listOptions: ListFileOptions = { recursion: true };
     let names: string[] = [];
@@ -486,7 +488,7 @@ export class LocalMediaBridge {
     const baseUri = directoryUri;
     for (const name of names) {
       const relative = name.startsWith('/') ? name.substring(1) : name;
-      if (!isAudio(relative)) {
+      if (!isAudio(relative, suffixes)) {
         continue;
       }
       this.addEntry(`${baseUri}${relative}`, entries, seen, failed);
@@ -554,8 +556,13 @@ function suffixOf(path: string): string {
   return dot > 0 ? name.substring(dot + 1).toLowerCase() : '';
 }
 
-function isAudio(path: string): boolean {
-  return AUDIO_SUFFIXES.indexOf(suffixOf(path)) >= 0;
+function suffixesOf(request: Request): string[] {
+  const supplied = request.suffixes;
+  return supplied !== undefined && supplied.length > 0 ? supplied : FALLBACK_AUDIO_SUFFIXES;
+}
+
+function isAudio(path: string, suffixes: string[]): boolean {
+  return suffixes.indexOf(suffixOf(path)) >= 0;
 }
 
 /** Picker 返回的 URI 里中文等字符是百分号转义，文件名要解码后才适合展示与后缀判断。 */

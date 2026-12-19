@@ -3,6 +3,9 @@ package com.zxhhyj.music.data.auth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.zxhhyj.music.data.cache.AppCache
+import com.zxhhyj.music.data.cache.CachePolicy
+import com.zxhhyj.music.data.cache.CachedResource
 import com.zxhhyj.music.data.local.kv.createKeyValueStore
 import com.zxhhyj.music.data.settings.SettingRepository
 import com.zxhhyj.music.domain.model.auth.AuthError
@@ -15,6 +18,8 @@ import com.zxhhyj.music.platform.CREDENTIAL_CIPHERTEXT_PREFIX
 import com.zxhhyj.music.platform.PlatformLog
 import com.zxhhyj.music.platform.createCredentialCipher
 import com.zxhhyj.music.platform.mediaHttpTransport
+import com.zxhhyj.music.protocol.StarMusicApiPaths
+import com.zxhhyj.sae.util.StableHash
 import com.zxhhyj.starmusic.cloud.CloudAuthError
 import com.zxhhyj.starmusic.cloud.CloudAuthErrorCode
 import com.zxhhyj.starmusic.cloud.CloudSession
@@ -23,7 +28,9 @@ import com.zxhhyj.starmusic.cloud.CloudStorage
 import com.zxhhyj.starmusic.cloud.CloudTransport
 import com.zxhhyj.starmusic.cloud.CredentialAvailability
 import com.zxhhyj.starmusic.cloud.StarMusicCloudSdk
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 
 /**
  * 应用侧的云账号门面：把 SDK 的会话状态映射成 Compose 状态与 app 的认证模型。
@@ -96,7 +103,9 @@ object StarMusicAuthRepository {
     }
 
     suspend fun restoreSession(): Boolean = authOperation {
-        sdk.restoreSession()
+        // 验证请求可命中短期缓存，避免每次冷启动都为同一 token 再请求一次配额接口。
+        // 缓存只作用于 restoreSession 的验证请求；额度页面等其他请求仍走实时网络。
+        PlatformCloudTransport.withValidationCache { sdk.restoreSession() }
     }
 
     suspend fun logout() {
@@ -160,13 +169,63 @@ object StarMusicAuthRepository {
 
 /** 平台 HTTP 传输 → SDK 传输。 / Platform transport to the SDK transport. */
 private object PlatformCloudTransport : CloudTransport {
+    private const val VALIDATION_CACHE_FRESH_MS: Long = 24L * 60 * 60 * 1000
+
+    @Volatile
+    private var useValidationCache: Boolean = false
+
+    suspend fun <T> withValidationCache(block: suspend () -> T): T {
+        useValidationCache = true
+        try {
+            return block()
+        } finally {
+            useValidationCache = false
+        }
+    }
+
     override suspend fun request(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+    ): CloudHttpResponse {
+        val authorization = headers["Authorization"]
+        val cacheableValidation = useValidationCache && method == "GET" && body == null &&
+            authorization != null && url.endsWith(StarMusicApiPaths.QUOTA)
+        if (!cacheableValidation) return networkRequest(method, url, headers, body)
+
+        val resource = validationResource(url, authorization)
+        val snapshot = resource.refresh(shouldCache = { it.status == 200 }) {
+            val response = networkRequest(method, url, headers, body)
+            CachedQuotaResponse(response.status, response.body)
+        }
+        if (snapshot.value.status == 401 || snapshot.value.status == 403) resource.invalidate()
+        return snapshot.value.toCloudResponse()
+    }
+
+    private fun validationResource(url: String, authorization: String): CachedResource<CachedQuotaResponse> =
+        AppCache.registry.resource(
+            key = "auth.validation.${StableHash.sha256Hex("$url\n$authorization")}",
+            serializer = CachedQuotaResponse.serializer(),
+            policy = CachePolicy(
+                schemaVersion = 1,
+                freshForMs = VALIDATION_CACHE_FRESH_MS,
+                allowStaleOnError = true,
+            ),
+        )
+
+    private suspend fun networkRequest(
         method: String,
         url: String,
         headers: Map<String, String>,
         body: String?,
     ): CloudHttpResponse = mediaHttpTransport.request(method, url, headers, body).toCloudResponse()
 }
+
+@Serializable
+private data class CachedQuotaResponse(val status: Int, val body: String)
+
+private fun CachedQuotaResponse.toCloudResponse(): CloudHttpResponse = CloudHttpResponse(status, body)
 
 /**
  * 认证专用存储：统一写入 Storm，原生平台的加密能力只负责加解密。

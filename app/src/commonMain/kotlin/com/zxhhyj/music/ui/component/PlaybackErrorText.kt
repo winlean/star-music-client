@@ -8,6 +8,7 @@ import com.zxhhyj.music.resources.playback_error_decoder_unavailable
 import com.zxhhyj.music.resources.playback_error_download_failed
 import com.zxhhyj.music.resources.playback_error_local_file_unavailable
 import com.zxhhyj.music.resources.playback_error_ticket_expired
+import com.zxhhyj.music.resources.playback_error_unsupported_format
 import com.zxhhyj.music.resources.playback_error_unknown
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
@@ -19,6 +20,7 @@ import org.jetbrains.compose.resources.stringResource
  */
 private fun playbackErrorResource(code: PlaybackErrorCode): StringResource = when (code) {
     PlaybackErrorCode.DECODER_UNAVAILABLE -> Res.string.playback_error_decoder_unavailable
+    PlaybackErrorCode.UNSUPPORTED_FORMAT -> Res.string.playback_error_unsupported_format
     PlaybackErrorCode.DOWNLOAD_FAILED -> Res.string.playback_error_download_failed
     PlaybackErrorCode.LOCAL_FILE_UNAVAILABLE -> Res.string.playback_error_local_file_unavailable
     PlaybackErrorCode.TICKET_EXPIRED -> Res.string.playback_error_ticket_expired

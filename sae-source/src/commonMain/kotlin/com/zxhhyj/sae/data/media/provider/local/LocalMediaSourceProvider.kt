@@ -17,6 +17,7 @@ import com.zxhhyj.sae.domain.model.media.PlaybackSource
 import com.zxhhyj.sae.domain.model.media.ProviderError
 import com.zxhhyj.sae.domain.model.media.ProviderErrorCode
 import com.zxhhyj.sae.domain.model.media.ProviderResult
+import com.zxhhyj.sae.domain.playback.PlaybackFormats
 
 /**
  * 本地来源 Provider：通过 [LocalMediaStore] 端口读取平台本地库。
@@ -63,6 +64,9 @@ class LocalMediaSourceProvider(
         if (MediaCapability.PLAY !in capabilities) {
             return failure(ProviderErrorCode.UNSUPPORTED, "Playback is not supported by this local store")
         }
+        if (!PlaybackFormats.supportsFileName(ref.itemKey)) {
+            return failure(ProviderErrorCode.UNSUPPORTED, "Unsupported audio format")
+        }
         val uri = store.resolvePlaybackUri(ref.itemKey)
             ?: return failure(ProviderErrorCode.LOCAL_FILE_UNAVAILABLE, "Local media is no longer available")
         // 本地来源不带 remote cache 的 sourceId/itemKey：避免触发云下载/回填状态。
@@ -70,6 +74,7 @@ class LocalMediaSourceProvider(
             PlaybackSource(
                 uri = uri,
                 cacheKey = "${source.id}:${ref.itemKey}",
+                reopenUri = ref.itemKey,
             ),
         )
     }

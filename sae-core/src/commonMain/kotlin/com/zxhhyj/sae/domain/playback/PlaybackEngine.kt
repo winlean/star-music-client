@@ -168,14 +168,6 @@ class DefaultPlaybackEngine(
     private fun isCurrentSourcePrepared(): Boolean =
         preparedRef != null && preparedRef == _currentItem.value?.ref
 
-    /**
-     * 鸿蒙本地媒体的 `PlaybackSource.uri` 是由 Picker URI 打开的 `/proc/self/fd/<fd>`；这个 fd 只保证
-     * 首次交给解码器时有效。播放中再次定位或单曲循环会重开解码器，必须先重新解析拿新的 fd，
-     * 否则会以 “Unable to open audio” 失败并被误报成缺少解码器。
-     */
-    private fun requiresFreshSource(source: PlaybackSource?): Boolean =
-        source?.uri?.startsWith("/proc/self/fd/") == true
-
     override fun setPlayMode(mode: PlayMode) {
         _playMode.value = mode
     }
@@ -231,6 +223,8 @@ class DefaultPlaybackEngine(
                     is ProviderResult.Failure -> resolutionFailed(
                         if (result.error.code == ProviderErrorCode.LOCAL_FILE_UNAVAILABLE) {
                             PlaybackError(PlaybackErrorCode.LOCAL_FILE_UNAVAILABLE)
+                        } else if (result.error.code == ProviderErrorCode.UNSUPPORTED) {
+                            PlaybackError(PlaybackErrorCode.UNSUPPORTED_FORMAT, result.error.message)
                         } else {
                             PlaybackError(PlaybackErrorCode.UNKNOWN, result.error.message)
                         },
@@ -295,14 +289,7 @@ class DefaultPlaybackEngine(
 
     override fun seekTo(positionMs: Int) = control {
         // 解析完成前平台可能仍持有上一首歌；忽略这次跳转而非发给旧源。 / Until handoff the platform may still hold the previous track; never seek that source.
-        if (!isCurrentSourcePrepared()) return@control
-        val position = positionMs.coerceAtLeast(0)
-        val item = _currentItem.value
-        if (item != null && requiresFreshSource(preparedSource)) {
-            load(item, desiredPlaying, resumePositionMs = position)
-        } else {
-            player.seekTo(position)
-        }
+        if (isCurrentSourcePrepared()) player.seekTo(positionMs.coerceAtLeast(0))
     }
 
     override fun skipToNext() = control {
@@ -344,13 +331,8 @@ class DefaultPlaybackEngine(
     private fun playbackCompleted() {
         when (_playMode.value) {
             PlayMode.SINGLE_LOOP -> {
-                val item = _currentItem.value
-                if (item != null && requiresFreshSource(preparedSource)) {
-                    load(item, playWhenReady = desiredPlaying, resumePositionMs = 0)
-                } else {
-                    player.seekTo(0)
-                    player.start()
-                }
+                player.seekTo(0)
+                player.start()
             }
 
             PlayMode.LIST_LOOP -> {

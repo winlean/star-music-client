@@ -15,6 +15,8 @@ interface MediaReadSession : AutoCloseable {
 interface MediaDataSource {
     suspend fun open(source: PlaybackSource, offset: Long = 0L): MediaReadSession
     suspend fun localize(source: PlaybackSource, onProgress: (Float?) -> Unit = {}): String
+    /** 播放器不再使用该 source 时释放它可能持有的临时句柄；默认无操作。 */
+    suspend fun releaseSource(source: PlaybackSource) {}
     fun listCachedFiles(): Map<String, String>
 
     /**

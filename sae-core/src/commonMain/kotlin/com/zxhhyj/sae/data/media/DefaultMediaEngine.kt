@@ -103,7 +103,14 @@ class DefaultMediaEngine(
         if (updated == current.sources) return@withLock
         sourceStore.save(updated)
         if (current.sources.firstOrNull { it.id == source.id } != source) invalidateScan(source.id)
-        committed.value = current.copy(sources = updated)
+        // 动态恢复的来源（如账号绑定的云曲库）可能不在持久化的 source 列表里，
+        // 但索引快照仍在本地；补回来源时一并恢复，缓存命中也可以立即展示。
+        val restoredItems = if (source.id in current.items) {
+            current.items
+        } else {
+            current.items + (source.id to index.listItems(source.id).filter(legacyItemFilter))
+        }
+        committed.value = current.copy(sources = updated, items = restoredItems)
     }
 
     override suspend fun testSource(source: MediaSource): ProviderResult<Unit> {

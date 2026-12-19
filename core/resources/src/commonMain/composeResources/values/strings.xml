@@ -234,6 +234,7 @@
     <string name="auth_error_storage_failed">本地凭据保存失败，请重试</string>
     <string name="auth_error_http">请求失败（HTTP %1$d）</string>
     <string name="playback_error_decoder_unavailable">当前系统缺少可用的音频解码器</string>
+    <string name="playback_error_unsupported_format">当前音频格式不受支持</string>
     <string name="playback_error_download_failed">音频下载失败</string>
     <string name="playback_error_local_file_unavailable">无法访问本地音频文件，请确认原文件仍存在，或重新选择文件或目录以授权访问</string>
     <string name="playback_error_ticket_expired">播放许可已过期，请重试</string>

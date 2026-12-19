@@ -232,6 +232,7 @@
     <string name="auth_error_storage_failed">Unable to save credentials locally, please retry</string>
     <string name="auth_error_http">Request failed (HTTP %1$d)</string>
     <string name="playback_error_decoder_unavailable">No audio decoder is available on this system</string>
+    <string name="playback_error_unsupported_format">This audio format is not supported</string>
     <string name="playback_error_download_failed">Audio download failed</string>
     <string name="playback_error_local_file_unavailable">Cannot access the local audio file. Check that it still exists, or select the file or folder again to grant access.</string>
     <string name="playback_error_ticket_expired">Playback authorization expired, please retry</string>

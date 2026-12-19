@@ -135,34 +135,6 @@ class PlaybackEngineTest {
     }
 
     @Test
-    fun seekingLocalProcFdSourceReacquiresAFreshFdByResolvingAgain() {
-        val player = FakeMusicPlayer()
-        val song = MediaItem(MediaItemRef("local", "file://song.flac"), name = "Song")
-        var resolutions = 0
-        val engine = DefaultPlaybackEngine(
-            player,
-            {
-                resolutions++
-                ProviderResult.Success(PlaybackSource(uri = "/proc/self/fd/${100 + resolutions}"))
-            },
-            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-        )
-        try {
-            engine.play(listOf(song), 0)
-            assertEquals(1, resolutions)
-            assertEquals("/proc/self/fd/101", player.preparedSource.value?.uri)
-
-            engine.seekTo(52_000)
-
-            assertEquals(2, resolutions)
-            assertEquals("/proc/self/fd/102", player.preparedSource.value?.uri)
-            assertEquals("/proc/self/fd/102" to 52_000, player.seeks.value.last())
-        } finally {
-            engine.release()
-        }
-    }
-
-    @Test
     fun staleResolverResultCannotPrepareEvenWhenReselectingTheSameRef() {
         val player = FakeMusicPlayer()
         val resolver = ControlledResolver()
@@ -224,7 +196,9 @@ class PlaybackEngineTest {
     @Test
     fun otherProviderFailuresAndThrownExceptionsRetainTheirPreviousDetail() = runBlocking {
         val failures: List<ProviderErrorCode?> =
-            ProviderErrorCode.entries.filterNot { it == ProviderErrorCode.LOCAL_FILE_UNAVAILABLE } + null
+            ProviderErrorCode.entries.filterNot {
+                it == ProviderErrorCode.LOCAL_FILE_UNAVAILABLE || it == ProviderErrorCode.UNSUPPORTED
+            } + null
         for (code in failures) {
             val player = FakeMusicPlayer()
             val detail = "Resolution failed: $code"
@@ -246,6 +220,29 @@ class PlaybackEngineTest {
             } finally {
                 engine.release()
             }
+        }
+    }
+
+    @Test
+    fun unsupportedProviderFormatMapsToUnsupportedFormatError() = runBlocking {
+        val player = FakeMusicPlayer()
+        val engine = DefaultPlaybackEngine(
+            player,
+            { ProviderResult.Failure(ProviderError(ProviderErrorCode.UNSUPPORTED, "Unsupported audio format")) },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        try {
+            val reported = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(1_000) { engine.errors.first() }
+            }
+            engine.play(listOf(MediaItem(MediaItemRef("local", "song.wma"), name = "Song")), 0)
+            assertEquals(
+                PlaybackError(PlaybackErrorCode.UNSUPPORTED_FORMAT, "Unsupported audio format"),
+                reported.await(),
+            )
+            assertEquals(emptyList(), player.preparations.value)
+        } finally {
+            engine.release()
         }
     }
 

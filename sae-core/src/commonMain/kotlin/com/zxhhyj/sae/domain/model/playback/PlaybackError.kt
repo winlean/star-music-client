@@ -19,6 +19,9 @@ enum class PlaybackErrorCode {
     /** 平台解码器缺失或无法解码该文件。 / The platform decoder is missing or cannot decode the file. */
     DECODER_UNAVAILABLE,
 
+    /** 容器、扩展名或编码不在客户端可播放格式能力表内。 */
+    UNSUPPORTED_FORMAT,
+
     /** 远程音频下载到本地缓存失败。 / Downloading remote audio into the local cache failed. */
     DOWNLOAD_FAILED,
 

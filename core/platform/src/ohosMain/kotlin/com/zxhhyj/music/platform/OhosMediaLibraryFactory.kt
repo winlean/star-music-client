@@ -61,4 +61,8 @@ private object OhosCloudHttpTransport : MediaHttpTransport {
 }
 
 actual fun createMediaDataSource(http: MediaHttpTransport): MediaDataSource =
-    createOhosMediaDataSource("/data/storage/el2/base/files/$PLAYBACK_CACHE_DIR_NAME", http)
+    createOhosMediaDataSource(
+        "/data/storage/el2/base/files/$PLAYBACK_CACHE_DIR_NAME",
+        http,
+        reopenLocal = { uri -> mediaLibrary.resolvePlaybackUri(uri) },
+    )

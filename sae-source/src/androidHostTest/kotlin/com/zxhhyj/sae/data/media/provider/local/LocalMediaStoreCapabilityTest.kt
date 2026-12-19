@@ -125,6 +125,7 @@ class LocalMediaStoreCapabilityTest {
         ).value
         assertNull(resolved.sourceId)
         assertNull(resolved.itemKey)
+        assertEquals(item.ref.itemKey, resolved.reopenUri)
 
         val knownOnly = LocalMediaSourceProviderFactory(
             FakeStore(setOf(LocalStoreCapability.PLAYBACK_URI)),
@@ -143,6 +144,30 @@ class LocalMediaStoreCapabilityTest {
         val result = assertIs<ProviderResult.Failure>(provider.resolvePlayback(source, ref))
         assertEquals(ProviderErrorCode.LOCAL_FILE_UNAVAILABLE, result.error.code)
         assertTrue(ref.itemKey !in result.error.message)
+    }
+
+    @Test
+    fun unsupportedAudioSuffixIsRejectedBeforeRequestingPlaybackUri() = runBlocking {
+        var requested = false
+        val provider = LocalMediaSourceProviderFactory(
+            FakeStore(
+                setOf(LocalStoreCapability.PLAYBACK_URI),
+                playbackUri = {
+                    requested = true
+                    "file://$it"
+                },
+            ),
+        ).create()
+        val source = MediaSource(
+            id = LocalMediaSourceId,
+            providerType = LocalMediaSourceProvider.TYPE,
+            displayName = "Local",
+        )
+        val result = assertIs<ProviderResult.Failure>(
+            provider.resolvePlayback(source, MediaItemRef(source.id, "file://private/song.wma")),
+        )
+        assertEquals(ProviderErrorCode.UNSUPPORTED, result.error.code)
+        assertTrue(!requested)
     }
 
     private companion object {

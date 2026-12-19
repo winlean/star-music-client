@@ -107,9 +107,8 @@ private val authStartup = RuntimeStartup(StartupPipeline.AUTH, StartupOrder.Auth
     // 监听必须在游客启动时就建立：之后任何一次登录/切换/退出都要再次同步，
     // 而不是只在启动瞬间已登录才监听。 / The observer must exist for guest starts too, so
     // any later login, switch, or logout still re-synchronizes the cloud library.
-    startCloudLibrarySyncObserver(scope).let { initialSync ->
-        if (graph.auth.isLoggedIn) initialSync.await()
-    }
+    // 云曲库刷新联网在后台进行：本地索引和缓存目录先可用，播放恢复不必等整库扫描结束。
+    startCloudLibrarySyncObserver(scope)
 }
 
 /**
@@ -132,7 +131,7 @@ internal fun startCloudLibrarySyncObserver(
         )
     },
     isLoggedIn: () -> Boolean = { StarMusicAuthRepository.isLoggedIn },
-    sync: suspend () -> Unit = { MediaLibraryController.syncStarMusicCloud() },
+    sync: suspend () -> Unit = { MediaLibraryController.syncStarMusicCloud(force = false) },
 ): CompletableDeferred<Unit> {
     val initialSync = CompletableDeferred<Unit>()
     if (!isLoggedIn()) initialSync.complete(Unit)

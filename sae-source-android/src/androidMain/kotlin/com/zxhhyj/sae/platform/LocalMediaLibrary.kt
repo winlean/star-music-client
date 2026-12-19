@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.provider.MediaStore
 import com.zxhhyj.sae.data.media.provider.LocalStoreCapability
 import com.zxhhyj.sae.domain.model.song.SongBean
+import com.zxhhyj.sae.domain.playback.PlaybackFormats
 import com.zxhhyj.sae.data.media.metadata.MetadataReader
 import com.zxhhyj.sae.data.media.metadata.MetadataBackendUnavailableException
 import com.zxhhyj.sae.data.media.metadata.MetadataInput
@@ -35,9 +36,9 @@ class LocalMediaLibrary(
     override suspend fun scanSongs(): List<SongBean> = withContext(Dispatchers.Default) {
         val resolver = context.contentResolver
 
-        // 保留既有音乐与额外音频类型筛选。 / Preserve the existing music and additional audio-type selection.
+        // 音乐库标记 + 能力表 MIME；路径扩展名还会在游标读取时按同一张表过滤。
         val selectionBuilder = StringBuilder("${MediaStore.Audio.Media.IS_MUSIC}!=0")
-        listOf("audio/x-wav", "audio/ogg", "audio/aac", "audio/midi").forEach { mime ->
+        PlaybackFormats.supportedMimeTypes.forEach { mime ->
             selectionBuilder.append(" or ${MediaStore.Audio.Media.MIME_TYPE}='$mime'")
         }
 
@@ -55,6 +56,7 @@ class LocalMediaLibrary(
             while (cursor.moveToNext()) {
                 currentCoroutineContext().ensureActive()
                 val data = cursor.getString(dataIndex) ?: throw IOException("MediaStore did not provide a readable audio path")
+                if (!PlaybackFormats.supportsFileName(data)) continue
                 cursorMap[data] = cursor.getLong(idIndex)
             }
         }
@@ -167,4 +169,3 @@ class LocalMediaLibrary(
     override fun fileNameWithoutExtension(path: String): String =
         runCatching { File(path).nameWithoutExtension }.getOrDefault("")
 }
-

@@ -1,5 +1,6 @@
 package com.zxhhyj.music.platform
 
+import com.zxhhyj.sae.domain.playback.PlaybackFormats
 import com.zxhhyj.sae.platform.LocalUriAccess
 import com.zxhhyj.sae.platform.LocalUriEntry
 import com.zxhhyj.sae.platform.LocalUriExpansion
@@ -34,7 +35,12 @@ internal object OhosLocalMedia : LocalUriAccess {
 
     /** 选择器的三种结局；null 表示当前进程没有 ArkTS 通道。 */
     suspend fun pick(kind: MediaFilePickerKind): BridgeReply? =
-        request(json.encodeToString(PickRequest.serializer(), PickRequest(kind = kind.toNativeKind())))
+        request(
+            json.encodeToString(
+                PickRequest.serializer(),
+                PickRequest(kind = kind.toNativeKind(), suffixes = PlaybackFormats.supportedSuffixes),
+            ),
+        )
 
     override suspend fun persist(uris: List<String>): Boolean =
         request(json.encodeToString(UrisRequest.serializer(), UrisRequest(op = OP_PERSIST, uris = uris)))
@@ -48,9 +54,12 @@ internal object OhosLocalMedia : LocalUriAccess {
             ?: uris
 
     override suspend fun expand(uris: List<String>): LocalUriExpansion {
-        val reply = request(json.encodeToString(UrisRequest.serializer(), UrisRequest(op = OP_EXPAND, uris = uris)))
-            ?.takeIf { it.status == STATUS_OK }
-            ?: return LocalUriExpansion(failed = uris)
+        val reply = request(
+            json.encodeToString(
+                UrisRequest.serializer(),
+                UrisRequest(op = OP_EXPAND, uris = uris, suffixes = PlaybackFormats.supportedSuffixes),
+            ),
+        )?.takeIf { it.status == STATUS_OK } ?: return LocalUriExpansion(failed = uris)
         return LocalUriExpansion(
             entries = reply.entries.map { LocalUriEntry(uri = it.uri, name = it.name, sizeBytes = it.size, modifiedAtMs = it.mtime) },
             failed = reply.failed,
@@ -77,13 +86,21 @@ internal object OhosLocalMedia : LocalUriAccess {
 }
 
 @Serializable
-internal data class PickRequest(val op: String = "pick", val kind: Int)
+internal data class PickRequest(
+    val op: String = "pick",
+    val kind: Int,
+    val suffixes: List<String> = emptyList(),
+)
 
 @Serializable
 internal data class UriRequest(val op: String, val uri: String)
 
 @Serializable
-internal data class UrisRequest(val op: String, val uris: List<String>)
+internal data class UrisRequest(
+    val op: String,
+    val uris: List<String>,
+    val suffixes: List<String> = emptyList(),
+)
 
 @Serializable
 internal data class BridgeEntry(
