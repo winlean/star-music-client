@@ -5,16 +5,16 @@ plugins {
 layout.buildDirectory.set(layout.projectDirectory.dir("build/ohos"))
 
 kotlin {
-    ohosArm64 {
-        compilations.getByName("main").cinterops.create("nethttp") {
-            defFile = project.file("src/nativeInterop/cinterop/nethttp.def")
-            includeDirs(project.file("src/nativeInterop/cinterop"))
-        }
-    }
+    ohosArm64()
     sourceSets {
         commonMain.dependencies {
             api(project(":sae-source"))
         }
-        getByName("ohosArm64Main").kotlin.srcDir("src/ohosMain/kotlin")
+        getByName("ohosArm64Main") {
+            kotlin.srcDir("src/ohosMain/kotlin")
+            dependencies {
+                api(libs.ktor.client.curl.ohos)
+            }
+        }
     }
 }

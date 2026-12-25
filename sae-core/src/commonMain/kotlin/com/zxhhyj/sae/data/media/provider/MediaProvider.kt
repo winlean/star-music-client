@@ -34,6 +34,18 @@ interface MediaSourceProvider {
         cursor: String?,
     ): ProviderResult<MediaPage>
 
+    /**
+     * 支持增量扫描的来源可覆写此方法，按 [previousItems]（key = `itemKey`）复用未变更条目；
+     * 默认直接委托给 [browse]。
+     */
+    suspend fun browse(
+        source: MediaSource,
+        parentKey: String?,
+        cursor: String?,
+        previousItems: Map<String, MediaItem>,
+        fullRescan: Boolean,
+    ): ProviderResult<MediaPage> = browse(source, parentKey, cursor)
+
     suspend fun resolvePlayback(
         source: MediaSource,
         ref: MediaItemRef,

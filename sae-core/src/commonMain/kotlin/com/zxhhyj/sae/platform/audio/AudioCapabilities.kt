@@ -11,4 +11,9 @@ data class AudioCapabilities(
     val reverb: Boolean = false,
     val tempo: Boolean = false,
     val spatial: Boolean = false,
+    val outputSampleRate: Boolean = false,
+    val volumeBalance: Boolean = false,
+    val resamplerQuality: Boolean = false,
+    val audioLevel: Boolean = false,
+    val volumeControl: Boolean = false,
 )

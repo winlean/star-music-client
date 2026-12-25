@@ -13,6 +13,8 @@ import com.zxhhyj.sae.platform.Equalizer
 import com.zxhhyj.sae.platform.MusicPlayer
 import com.zxhhyj.sae.platform.SpatialAudioControl
 import com.zxhhyj.sae.platform.audio.AudioCapabilities
+import com.zxhhyj.sae.platform.audio.AudioLevelSnapshot
+import com.zxhhyj.sae.platform.audio.AudioPipelineInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,6 +48,18 @@ interface PlaybackEngine {
 
     /** 可选空间音效控制；不支持时为 null。 / Optional spatial-audio controls; null when unsupported. */
     val spatialAudio: SpatialAudioControl? get() = null
+
+    /** 音频管线快照；不支持时为 null。 / Audio pipeline snapshot; null when unsupported. */
+    fun audioPipelineInfo(): AudioPipelineInfo? = null
+
+    /** 当前输出电平快照。 / Live output level snapshot. */
+    fun audioLevel(): AudioLevelSnapshot? = null
+
+    /** 当前曲目回放增益（dB）。 / Active track ReplayGain in dB. */
+    fun activeReplayGainDb(): Float? = null
+
+    /** 输出参数设置变化后重新配置当前曲目。 / Reapplies output settings to the current track. */
+    fun reconfigureOutput() {}
 
     val playMode: StateFlow<PlayMode>
     val queue: StateFlow<List<MediaItem>>
@@ -112,6 +126,14 @@ class DefaultPlaybackEngine(
     override val capabilities: AudioCapabilities get() = player.capabilities
     override val equalizer: Equalizer? get() = player.equalizer
     override val spatialAudio: SpatialAudioControl? get() = player.spatialAudio
+
+    override fun audioPipelineInfo(): AudioPipelineInfo? = player.audioPipelineInfo()
+
+    override fun audioLevel(): AudioLevelSnapshot? = player.audioLevel()
+
+    override fun activeReplayGainDb(): Float? = player.activeReplayGainDb()
+
+    override fun reconfigureOutput() = player.reconfigureOutput()
 
     private val controls = Mutex()
     private var loadJob: Job? = null

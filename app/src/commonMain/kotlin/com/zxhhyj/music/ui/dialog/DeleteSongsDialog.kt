@@ -24,6 +24,7 @@ import com.zxhhyj.music.resources.delete_from_media_library
 import com.zxhhyj.music.resources.remove_songs_message
 import com.zxhhyj.music.resources.remove_songs_title
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
+import com.zxhhyj.music.ui.navigation.BlockPageNavigationWhileActive
 import com.zxhhyj.music.ui.selection.LocalSelectionManager
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.basic.YesNoDialog
@@ -38,6 +39,7 @@ fun DeleteSongsDialog(songs: List<SongBean>) {
     val scope = rememberCoroutineScope()
     var removing by rememberComponentState("removing") { false }
     var failed by rememberComponentState("failed") { false }
+    if (removing) BlockPageNavigationWhileActive()
 
     YesNoDialog(
         onDismissRequest = { if (!removing) actions.dismissAllDialogs() },
@@ -46,6 +48,7 @@ fun DeleteSongsDialog(songs: List<SongBean>) {
         negative = {
             TextButton(
                 onClick = { actions.dismissAllDialogs() },
+                enabled = !removing,
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
             ) {
                 Text(stringResource(Res.string.cancel))

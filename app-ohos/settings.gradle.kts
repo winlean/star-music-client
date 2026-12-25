@@ -4,12 +4,27 @@ import java.io.File
 // 仓库地址统一维护在 ../gradle/repositories.txt（与主工程共用），这里只列 key。
 pluginManagement {
     repositories {
+        val inCi = System.getenv("GITHUB_ACTIONS") == "true"
         val repoCatalog = rootDir.resolve("../gradle/repositories.txt").readLines()
             .map { it.substringBefore('#').trim() }
             .filter { it.contains('=') }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
-        listOf("cpf-public", "aliyun-plugins", "aliyun-public", "aliyun-google", "google", "jetbrains-cache")
-            .forEach { maven(repoCatalog.getValue(it)) }
+        if (inCi) {
+            maven(repoCatalog.getValue("cpf-public"))
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
+            maven(repoCatalog.getValue("maven-central-google"))
+            gradlePluginPortal()
+            maven(repoCatalog.getValue("jetbrains-cache"))
+        } else {
+            listOf("cpf-public", "aliyun-plugins", "aliyun-public", "aliyun-google", "google", "jetbrains-cache")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        }
     }
 }
 
@@ -36,7 +51,10 @@ dependencyResolutionManagement {
     }
     repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
     repositories {
-        mavenLocal()
+        val inCi = System.getenv("GITHUB_ACTIONS") == "true"
+        if (!inCi) {
+            mavenLocal()
+        }
         if (localMavenRepo != null) {
             maven { url = uri(file(localMavenRepo)) }
         }
@@ -48,9 +66,25 @@ dependencyResolutionManagement {
             .filter { it.contains('=') }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
         // cpf-public：CPF 重建的 Kotlin / CMP / lifecycle / koin 制品；cpf-inner：其余社区 ohosArm64 制品；
-        // zxhhyj：storm 的 -ohos 制品（与官方同版本号）。
-        listOf("cpf-public", "cpf-inner", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
-            .forEach { maven(repoCatalog.getValue(it)) }
+        // winlean-maven：storm / star-ui / sdk / taglib / ffmpeg 的 -ohos 制品。
+        if (inCi) {
+            maven(repoCatalog.getValue("cpf-public"))
+            maven(repoCatalog.getValue("cpf-inner"))
+            maven(repoCatalog.getValue("winlean-maven"))
+            maven(repoCatalog.getValue("cnb-maven"))
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
+            maven(repoCatalog.getValue("maven-central-google"))
+            mavenCentral()
+        } else {
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        }
     }
 }
 

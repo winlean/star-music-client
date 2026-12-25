@@ -8,3 +8,12 @@ actual fun removeDownloadedFile(location: String): Boolean = false
 
 
 actual fun downloadedFileExists(location: String): Boolean = false
+
+actual val supportsDownloads: Boolean = false
+
+actual val supportsExternalExport: Boolean = false
+
+actual suspend fun exportDownloadedFile(
+    sourceLocation: String,
+    suggestedFileName: String,
+): ExportFileResult = ExportFileResult.Unsupported

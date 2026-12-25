@@ -1,29 +1,18 @@
 package com.zxhhyj.music.ui.feature
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.domain.settings.SettingsController
+import com.zxhhyj.music.platform.AndroidDocumentPicker
+import com.zxhhyj.music.platform.AndroidUploadFileHandle
+import com.zxhhyj.music.platform.AndroidUploadPickResult
 import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.platform.rememberNotificationPermissionState
-import com.zxhhyj.music.resources.Res
-import com.zxhhyj.music.resources.ic_material_pause
-import com.zxhhyj.music.resources.is_playing_with_other_apps
 import com.zxhhyj.music.ui.screen.personalize.PersonalizeDeviceRoundedCorners
-import com.zxhhyj.sae.platform.audio.AudioBecomingNoisyManager
 
-/** Android 平台挂载的 effect：音频变噪时暂停 + 通知权限请求。/ Android mounted effects: audio-becoming-noisy pause and notification permission. */
+/** Android 平台挂载的 effect：通知权限请求（音频变噪监听已下沉至 StarMusicService）。/ Android mounted effects: notification permission (audio-becoming-noisy listener lives in StarMusicService). */
 @Composable
 internal actual fun PlatformMountedEffects() {
-    val context = LocalContext.current
-    val manager = remember(context) { AudioBecomingNoisyManager(context) { PlayerManager.pause() } }
-    DisposableEffect(manager) {
-        manager.setEnabled(true)
-        onDispose { manager.setEnabled(false) }
-    }
     if (SettingsController.AgreePrivacyPolicy) {
         val permission = rememberNotificationPermissionState()
         LaunchedEffect(permission.granted) {
@@ -34,14 +23,7 @@ internal actual fun PlatformMountedEffects() {
 
 /** Android 播放服务提供的音频焦点设置行。/ Audio-focus row provided by the Android playback service. */
 internal actual fun platformExtraPlaybackRows(): List<SettingsRow> = listOf(
-    switchRow(
-        id = "playback.audio-focus",
-        order = 10,
-        icon = Res.drawable.ic_material_pause,
-        title = Res.string.is_playing_with_other_apps,
-        checked = { SettingsController.EnableIsPlayingWithOtherApps },
-        onCheckedChange = { SettingsController.EnableIsPlayingWithOtherApps = it },
-    ),
+    AllowConcurrentPlaybackSettingRow,
 )
 
 /** Android 31+ 的设备圆角个性化入口。/ Device rounded-corner personalization on Android 31+. */
@@ -52,4 +34,22 @@ internal actual fun platformExtraPersonalizeSections(): List<PersonalizeSection>
 )
 
 @Composable
-internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) = Unit
+internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
+    NativeCloudUploadAction(
+        pickFile = {
+            when (val result = AndroidDocumentPicker.pickSingleAudioForUpload()) {
+                AndroidUploadPickResult.Cancelled -> NativeUploadPickResult.Cancelled
+                is AndroidUploadPickResult.Failure -> NativeUploadPickResult.Failure(result.message)
+                is AndroidUploadPickResult.Selected -> NativeUploadPickResult.Selected(result.file.toUploadSource())
+            }
+        },
+        onUploaded = onUploaded,
+    )
+}
+
+private fun AndroidUploadFileHandle.toUploadSource(): NativeUploadSource = object : NativeUploadSource {
+    override val fileName: String = this@toUploadSource.fileName
+    override val sizeBytes: Long = this@toUploadSource.sizeBytes
+    override suspend fun read(buffer: ByteArray): Int = this@toUploadSource.read(buffer)
+    override fun close() = this@toUploadSource.close()
+}

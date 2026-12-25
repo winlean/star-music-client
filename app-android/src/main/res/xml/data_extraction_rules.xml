@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="backup/star_music_v1.db" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="backup/star_music_v1.db" />
+    </device-transfer>
+</data-extraction-rules>

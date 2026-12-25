@@ -5,7 +5,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import com.zxhhyj.music.platform.appFontFamily
@@ -33,35 +32,40 @@ import com.zxhhyj.ui.basic.ComposeToast.ComposeToast
 import com.zxhhyj.music.ui.component.playbackErrorToastText
 import com.zxhhyj.music.ui.feature.PlatformMountedEffects
 import com.zxhhyj.music.ui.screen.main.MainScreen
+import com.zxhhyj.music.ui.state.ProvideRootViewModelStoreOwner
 import com.zxhhyj.music.ui.theme.StarMusicTheme
 
 @Composable
 fun StarMusicAppContent() {
-    val resolver = LocalFontFamilyResolver.current
-    val appFont: FontFamily? = appFontFamily()
-    var fontsReady by remember { mutableStateOf(appFont == null) }
-    LaunchedEffect(resolver, appFont) {
-        if (appFont != null) {
-            try {
-                // 把应用字体注册成 Web 端的回退字体，并等它真正可渲染后再画第一个字。
-                // Register the app font as the web fallback and wait until it is renderable before the first glyph.
-                resolver.preload(appFont)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // 字体失败时仍让应用继续启动，退回默认字体。 / Keep starting with the fallback if the font cannot load.
+    ProvideRootViewModelStoreOwner {
+        val resolver = LocalFontFamilyResolver.current
+        val appFont: FontFamily? = appFontFamily()
+        var fontsReady by remember { mutableStateOf(appFont == null) }
+        LaunchedEffect(resolver, appFont) {
+            if (appFont != null) {
+                try {
+                    // 把应用字体注册成 Web 端的回退字体，并等它真正可渲染后再画第一个字。
+                    // Register the app font as the web fallback and wait until it is renderable before the first glyph.
+                    resolver.preload(appFont)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // 字体失败时仍让应用继续启动，退回默认字体。 / Keep starting with the fallback if the font cannot load.
+                }
             }
+            fontsReady = true
         }
-        fontsReady = true
-    }
-    if (!fontsReady) {
-        // 只是等字体可渲染，不是 loading UI。 / This is a blank wait for the font, not a loading UI.
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF101014)))
-        return
-    }
-    StarMusicBootstrap {
-        StarMusicTheme {
-            StarMusicContent()
+        if (!fontsReady) {
+            // 只是等字体可渲染，不是 loading UI；背景跟随系统深浅色避免启动闪烁。
+            // Blank wait for the font (not a loading UI); follow system theme to avoid startup flash.
+            val startupColors = if (isSystemInDarkTheme()) starDarkColorScheme() else starLightColorScheme()
+            Box(modifier = Modifier.fillMaxSize().background(startupColors.background))
+            return@ProvideRootViewModelStoreOwner
+        }
+        StarMusicBootstrap {
+            StarMusicTheme {
+                StarMusicContent()
+            }
         }
     }
 }
@@ -93,7 +97,6 @@ internal fun StarMusicContent() {
     PlatformMountedEffects()
     CompositionLocalProvider(
         LocalUiSettings provides UiSettings(
-            linkUi = SettingsController.EnableLinkUI,
             showSoundQualityLabel = SettingsController.EnableShowSoundQualityLabel,
         ),
     ) {

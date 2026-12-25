@@ -13,7 +13,7 @@ expect object PlatformInfo {
     /** Android SDK_INT；非 Android 平台返回 0。 */
     val sdkInt: Int
 
-    /** "android" / "ohos" */
+    /** "android" / "ohos" / "web" */
     val platformName: String
 }
 
@@ -24,12 +24,15 @@ expect object PlatformInfo {
 expect val platformExternalStoragePath: String
 
 /**
- * 封面缓存目录（Android: cacheDir/cover；HarmonyOS: 空串，表示不支持）。
+ * 封面缓存目录（Android / HarmonyOS: 应用目录下 cover-v1；Web: 空串，表示不落盘）。
  */
 expect val coverFilesDirPath: String
 
 /** 默认 Star Music API 地址（HTTPS），可在账号页覆盖。 */
 expect fun defaultMusicServerUrl(): String
+
+/** 快捷键说明是否使用 macOS 键符（⌘ / ⌥）；其余平台使用 Ctrl / Alt。 */
+expect val usesMacShortcutSymbols: Boolean
 
 /** 当前平台 UI 字体；HarmonyOS 使用预置的 HarmonyOS Sans SC。 */
 @Composable

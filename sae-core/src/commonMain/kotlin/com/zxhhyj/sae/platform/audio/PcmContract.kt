@@ -1,5 +1,6 @@
 package com.zxhhyj.sae.platform.audio
 
+import com.zxhhyj.sae.data.media.MediaInput
 import com.zxhhyj.sae.platform.Equalizer
 import com.zxhhyj.sae.platform.SpatialAudioControl
 
@@ -11,16 +12,20 @@ data class PcmFormat(
 
 /**
  * 可替换 PCM 解码器：打开本地文件、读取交错 PCM、seek、关闭。
- * 两种 typed 读取接口，分别对应现有原生输出格式：
- * - [Pcm16Decoder]：s16 交错（Android FFmpeg，44.1kHz stereo）；
- * - [PcmF32Decoder]：f32 交错（HarmonyOS FFmpeg，48kHz stereo）。
+ * 提供两种 typed 读取接口：
+ * - [Pcm16Decoder]：s16 交错；
+ * - [PcmF32Decoder]：f32 交错（Android 与 HarmonyOS 主播放管线均使用该路径）。
  *
- * Replaceable PCM decoder. Two typed read interfaces match the existing native output formats
- * (s16 44.1k stereo on Android, f32 48k stereo on HarmonyOS).
+ * Replaceable PCM decoder with s16 and f32 interleaved interfaces (both Android and HarmonyOS
+ * currently use [PcmF32Decoder]).
  */
 interface AudioDecoder : AutoCloseable {
     val format: PcmFormat
     val durationMs: Long
+
+    /** 曲目的回放增益（dB，已做峰值防削波）；无标签时为 null。 / Track ReplayGain in dB; null when absent. */
+    val replayGainDb: Float? get() = null
+
     fun seek(positionMs: Long): Boolean
 }
 
@@ -41,17 +46,52 @@ interface AudioDecoderFactory {
     val available: Boolean
     val unavailableReason: String?
 
+    /** 解码后端能力；未声明时为 null。 / Decoder backend capabilities; null when undeclared. */
+    val info: AudioDecoderInfo? get() = null
+
     fun open(localPath: String): AudioDecoder?
+
+    /** [sampleRate] 为目标输出采样率（Hz）；null 表示自动跟随音源原始采样率。 / Null follows the source rate. */
+    fun open(localPath: String, sampleRate: Int?): AudioDecoder? = open(localPath)
+
+    /** 打开本地文件或流式输入；[MediaInput.Stream] 的所有权在调用时移交给实现（失败时实现负责关闭）。 */
+    fun open(input: MediaInput, sampleRate: Int?): AudioDecoder? = when (input) {
+        is MediaInput.LocalFile -> open(input.path, sampleRate)
+        is MediaInput.Stream -> {
+            input.close()
+            null
+        }
+    }
 }
 
 /** s16 解码器工厂。 / s16 decoder factory. */
 interface Pcm16DecoderFactory : AudioDecoderFactory {
     override fun open(localPath: String): Pcm16Decoder?
+
+    override fun open(localPath: String, sampleRate: Int?): Pcm16Decoder? = open(localPath)
+
+    override fun open(input: MediaInput, sampleRate: Int?): Pcm16Decoder? = when (input) {
+        is MediaInput.LocalFile -> open(input.path, sampleRate)
+        is MediaInput.Stream -> {
+            input.close()
+            null
+        }
+    }
 }
 
 /** f32 解码器工厂。 / f32 decoder factory. */
 interface PcmF32DecoderFactory : AudioDecoderFactory {
     override fun open(localPath: String): PcmF32Decoder?
+
+    override fun open(localPath: String, sampleRate: Int?): PcmF32Decoder? = open(localPath)
+
+    override fun open(input: MediaInput, sampleRate: Int?): PcmF32Decoder? = when (input) {
+        is MediaInput.LocalFile -> open(input.path, sampleRate)
+        is MediaInput.Stream -> {
+            input.close()
+            null
+        }
+    }
 }
 
 /**

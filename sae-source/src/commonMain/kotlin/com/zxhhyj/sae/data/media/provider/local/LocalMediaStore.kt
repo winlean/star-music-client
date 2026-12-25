@@ -16,6 +16,10 @@ interface LocalMediaStore {
     suspend fun scan(): List<MediaItem> =
         throw UnsupportedOperationException("Media discovery is not supported by this store")
 
+    /** Incremental discovery reusing unchanged entries from [previousItems] unless [fullRescan] is true. */
+    suspend fun scan(previousItems: Map<String, MediaItem>, fullRescan: Boolean): List<MediaItem> =
+        scan()
+
     suspend fun read(itemKey: String): MediaItem?
 
     suspend fun importFiles(paths: List<String>): List<MediaItem> =

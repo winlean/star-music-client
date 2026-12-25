@@ -1,5 +1,10 @@
 package com.zxhhyj.music.ui.navigation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+
 /** 可取消句柄，用于释放返回处理或订阅。 / Cancellable handle for a back handler or subscription. */
 fun interface AppCancellable {
     fun cancel()
@@ -85,18 +90,24 @@ class AppBackDispatcher {
 
     private val registrations = mutableListOf<BackRegistration>()
     private var nextSequence: Long = 0L
+    private var registrationCount by mutableIntStateOf(0)
 
     /** 是否还有有效处理者。 / Whether any live handler remains. */
     val isEmpty: Boolean get() = registrations.none { !it.cancelled }
+
+    /** 供 Compose 观察是否有已注册的返回处理者。 / Observable flag for Compose back-handler enablement. */
+    val hasHandlers: Boolean get() = registrationCount > 0
 
     /** 注册一个可能消费返回事件的处理者。 / Register a handler that may consume a back event. */
     fun register(priority: Int, handler: () -> Boolean): AppCancellable {
         val registration = BackRegistration(priority, nextSequence++, handler)
         registrations += registration
+        registrationCount = registrations.size
         return AppCancellable {
             if (!registration.cancelled) {
                 registration.cancelled = true
                 registrations.remove(registration)
+                registrationCount = registrations.size
             }
         }
     }
@@ -118,8 +129,12 @@ class AppBackDispatcher {
     fun clear() {
         registrations.forEach { it.cancelled = true }
         registrations.clear()
+        registrationCount = 0
     }
 }
+
+/** 当前宿主级返回调度器；在无宿主环境（如独立预览/测试）下为 null。 / Current host back dispatcher, or null outside the main shell. */
+val LocalAppBackDispatcher = staticCompositionLocalOf<AppBackDispatcher?> { null }
 
 /**
  * 星音乐的分层返回优先级；Sheet 高于 Dialog，Dialog 高于 Panel，Panel 高于 Page。

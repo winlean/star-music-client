@@ -9,8 +9,10 @@ import org.jetbrains.skia.ImageInfo
 
 internal actual fun imageBitmapFromArgb(width: Int, height: Int, pixels: IntArray): ImageBitmap? =
     runCatching {
-        val bytes = ByteArray(width * height * 4)
-        for (index in pixels.indices) {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return@runCatching null
+        val count = width * height
+        val bytes = ByteArray(count * 4)
+        for (index in 0 until count) {
             val pixel = pixels[index]
             bytes[index * 4] = (pixel and 0xFF).toByte()
             bytes[index * 4 + 1] = (pixel ushr 8 and 0xFF).toByte()

@@ -36,13 +36,31 @@ class AppUiCatalogTest {
             .sortedWith(compareBy({ it.group }, { it.order }))
             .map { it.id }
 
-        assertEquals(listOf("account", "stats", "downloads", "personalize", "media-library", "lab", "misc", "about"), ids)
+        assertEquals(
+            listOf("account", "stats", "downloads", "audio", "personalize", "media-library", "misc", "about"),
+            ids,
+        )
     }
 
     @Test
-    fun labSettingsExposeTheSharedEInkRow() {
-        assertEquals(1, StarLabSettingRows.size)
-        assertEquals(0, StarLabSettingRows.single().order)
+    fun settingsLinksHideUnsupportedDownloadsAndEmptyLab() {
+        assertEquals(
+            listOf("account", "stats", "audio", "personalize", "media-library", "misc", "about"),
+            settingsLinks(supportsDownloads = false, showLab = false)
+                .sortedWith(compareBy({ it.group }, { it.order }))
+                .map { it.id },
+        )
+        assertEquals(
+            listOf("account", "stats", "downloads", "audio", "personalize", "media-library", "lab", "misc", "about"),
+            settingsLinks(supportsDownloads = true, showLab = true)
+                .sortedWith(compareBy({ it.group }, { it.order }))
+                .map { it.id },
+        )
+    }
+
+    @Test
+    fun labSettingsAreEmptyAfterRemovingEInkMode() {
+        assertEquals(emptyList(), StarLabSettingRows)
     }
 
     @Test
@@ -53,6 +71,16 @@ class AppUiCatalogTest {
         assertEquals(
             listOf(0, 10, 20, 21, 30, 31, 50),
             playbackSettingRows(true, true, extra = listOf(SettingsRow("test.extra", 10) {})).map { it.order },
+        )
+    }
+
+    @Test
+    fun audioEffectRowsAreOnlyExposedForSupportedBackends() {
+        assertEquals(emptyList(), audioEffectSettingRows(supportsCrossfade = false, supportsSpatial = false))
+        assertEquals(listOf(20, 21), audioEffectSettingRows(supportsCrossfade = true, supportsSpatial = false).map { it.order })
+        assertEquals(
+            listOf(20, 21, 30, 31),
+            audioEffectSettingRows(supportsCrossfade = true, supportsSpatial = true).map { it.order },
         )
     }
 

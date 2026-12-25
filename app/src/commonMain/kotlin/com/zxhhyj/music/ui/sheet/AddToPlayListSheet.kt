@@ -1,8 +1,8 @@
 package com.zxhhyj.music.ui.sheet
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.library.PlaylistController
 
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
@@ -25,7 +25,7 @@ fun AddToPlayListSheet(
     songBean: SongBean
 ) {
     val actions = LocalOverlayActions.current
-    LazyColumn {
+    MusicLazyColumn {
         item {
             ItemSpacer()
         }

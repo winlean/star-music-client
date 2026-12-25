@@ -27,21 +27,74 @@ data class TimedLyricLine(
     val translation: String? = null,
     val segments: List<LyricSegment> = emptyList(),
     val endMs: Long? = null,
+) {
+    /**
+     * 计算每个逐字段在 [text] 中的字符区间与有效起止时间。
+     * 若 [segments] 与 [text] 无法对齐则返回空列表，交由渲染层回退到整行显示。
+     *
+     * Resolves each segment's character range in [text] and its effective timing window.
+     * Returns an empty list if [segments] cannot be aligned to [text].
+     */
+    fun resolveSegmentTimings(nextLineStartMs: Long? = null): List<ResolvedLyricSegment> {
+        if (segments.isEmpty() || text.isEmpty()) return emptyList()
+        val resolved = ArrayList<ResolvedLyricSegment>(segments.size)
+        var cursor = 0
+        for (index in segments.indices) {
+            val segment = segments[index]
+            if (segment.text.isEmpty() || !text.startsWith(segment.text, cursor)) return emptyList()
+            val endIndex = cursor + segment.text.length
+            val start = segment.startMs
+            val inferredEnd = when {
+                segment.endMs != null -> segment.endMs
+                index < segments.lastIndex -> segments[index + 1].startMs
+                endMs != null && endMs >= start -> endMs
+                nextLineStartMs != null && nextLineStartMs > start ->
+                    minOf(nextLineStartMs, start + MAX_INFERRED_LAST_SEGMENT_MS)
+                else -> start + DEFAULT_INFERRED_LAST_SEGMENT_MS
+            }.coerceAtLeast(start)
+            resolved += ResolvedLyricSegment(
+                startIndex = cursor,
+                endIndex = endIndex,
+                startMs = start,
+                endMs = inferredEnd,
+            )
+            cursor = endIndex
+        }
+        return if (cursor == text.length) resolved else emptyList()
+    }
+}
+
+/** 逐字段及其可选结束时间。/ A timed lyric segment and its optional explicit end time. */
+data class LyricSegment(
+    val startMs: Long,
+    val text: String,
+    val endMs: Long? = null,
 )
 
-data class LyricSegment(val startMs: Long, val text: String)
+/** 逐字段在行文本中的字符区间（左闭右开）与有效起止时间。/ Half-open character range and effective time window for a segment. */
+data class ResolvedLyricSegment(
+    val startIndex: Int,
+    val endIndex: Int,
+    val startMs: Long,
+    val endMs: Long,
+)
 
-/** 解析标准 LRC、行内时间戳和纯文本。/ Parses standard LRC, inline timestamps, and plain lyrics. */
+private const val MAX_INFERRED_LAST_SEGMENT_MS = 3_000L
+private const val DEFAULT_INFERRED_LAST_SEGMENT_MS = 1_200L
+
+/** 解析标准 LRC、行内时间戳、TTML 和纯文本。/ Parses standard LRC, inline timestamps, TTML, and plain lyrics. */
 object LyricsParser {
     private val timestamp = Regex("""([\[<])([0-9]{1,6}):([0-9]{1,2})(?:[.:]([0-9]{1,3}))?([\]>])""")
     private val metadata = Regex("""\[(ti|ar|al|by|au|la|re|ve|length|offset)\s*:\s*([^\]]*)\]""", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String?): LyricsDocument {
         if (raw.isNullOrBlank()) return LyricsDocument.Empty
+        val content = raw.removePrefix("\uFEFF")
+        TtmlLyricsParser.parse(content)?.let { return it }
         val timed = mutableMapOf<Long, TimedLyricLine>()
         val plain = mutableListOf<String>()
         var offsetMs = 0L
-        for (row in raw.removePrefix("\uFEFF").lineSequence()) {
+        for (row in content.lineSequence()) {
             val line = row.trim()
             if (line.isEmpty() || line == "//") continue
             val tags = metadataTags(line)
@@ -150,7 +203,7 @@ object LyricsParser {
         fun shifted(timeMs: Long) = (timeMs + offsetMs).coerceAtLeast(0)
         return copy(
             startMs = shifted(startMs),
-            segments = segments.map { it.copy(startMs = shifted(it.startMs)) },
+            segments = segments.map { it.copy(startMs = shifted(it.startMs), endMs = it.endMs?.let(::shifted)) },
             endMs = endMs?.let(::shifted),
         )
     }

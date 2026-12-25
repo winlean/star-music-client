@@ -33,7 +33,7 @@ interface MediaSourceRepository {
     /** 已加载索引中该来源的歌曲。 / Songs of the source in the loaded index. */
     fun songs(sourceId: String): List<SongBean>
 
-    suspend fun scan(sourceId: String): ScanResult
+    suspend fun scan(sourceId: String, fullRescan: Boolean = false): ScanResult
 
     suspend fun setEnabled(sourceId: String, enabled: Boolean)
 

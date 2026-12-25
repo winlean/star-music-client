@@ -1,6 +1,7 @@
 package com.zxhhyj.music.ui.screen.stats
 
 import com.zxhhyj.music.domain.stats.StatsController
+import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,6 +52,7 @@ import com.zxhhyj.music.resources.stats_top_songs
 import com.zxhhyj.music.resources.stats_total
 import com.zxhhyj.music.resources.stats_week
 import com.zxhhyj.music.resources.unknown
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
@@ -67,6 +68,7 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 fun StatsScreen() {
+    LaunchedEffect(Unit) { StatsController.ensureLoaded() }
     val records = StatsController.records
     val today = currentDateParts()
     val summary = remember(records, today) { PlaybackStats.summary(records, today) }
@@ -80,7 +82,7 @@ fun StatsScreen() {
         modifier = Modifier.fillMaxSize().background(StarTheme.colors.background),
         topBar = { AppCenterTopBar(title = { Text(stringResource(Res.string.stats_title)) }) },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             if (records.isEmpty()) {
                 item(key = "empty") {

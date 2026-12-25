@@ -17,6 +17,7 @@ import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.experimental.ExperimentalNativeApi
 import platform.posix.memcpy
 
@@ -36,9 +37,23 @@ internal object OhosMediaBridge {
     private val pending = mutableMapOf<Int, CompletableDeferred<String>>()
     private var nextRequestId = 0
     private var invoker: CPointer<CFunction<(Int, CPointer<ByteVar>?) -> Unit>>? = null
+    private var attachedSignal = CompletableDeferred<Unit>()
 
     fun attach(pointer: COpaquePointer?) {
         invoker = pointer?.reinterpret()
+        if (pointer != null) {
+            attachedSignal.complete(Unit)
+        } else if (attachedSignal.isCompleted) {
+            attachedSignal = CompletableDeferred()
+        }
+    }
+
+    suspend fun awaitAttached(timeoutMs: Long): Boolean {
+        if (invoker != null) return true
+        return withTimeoutOrNull(timeoutMs) {
+            attachedSignal.await()
+            true
+        } ?: false
     }
 
     fun complete(requestId: Int, payload: String) {
@@ -81,3 +96,7 @@ fun attachLocalMediaPicker(invoker: COpaquePointer?) {
 fun deliverLocalMediaPickResult(requestId: Int, payload: String) {
     OhosMediaBridge.complete(requestId, payload)
 }
+
+/** 等待 ArkTS 本地媒体桥注册就绪（用于冷启动时消费外部 viewData URI）。 */
+suspend fun awaitOhosMediaBridgeReady(timeoutMs: Long = 10_000L): Boolean =
+    OhosMediaBridge.awaitAttached(timeoutMs)

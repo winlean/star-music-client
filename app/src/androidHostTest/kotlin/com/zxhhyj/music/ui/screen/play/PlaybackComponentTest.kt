@@ -29,22 +29,25 @@ class PlaybackComponentTest {
     }
 
     @Test
-    fun expandedLayerConsumesBackThroughItsComponent() {
+    fun phoneReturnsToControlsInOneStepWithoutChangingTheHiddenPane() {
         val component = PlaybackComponent()
-        assertFalse(component.backHandler.dispatch())
+        for (tab in listOf(PlaybackTab.Queue, PlaybackTab.Lyric)) {
+            component.pageState.select(tab)
+            assertTrue(component.dispatchBack(wide = false))
+            assertEquals(PlaybackTab.Player, component.pageState.compactTab)
+            assertEquals(tab, component.pageState.detailTab)
+            assertFalse(component.dispatchBack(wide = false))
+        }
+    }
 
+    @Test
+    fun widePlayerOnlyReturnsFromQueueToLyrics() {
+        val component = PlaybackComponent()
         component.pageState.select(PlaybackTab.Queue)
-
-        // 展开页签先消费返回，不直接收起面板。/ The expanded tabs consume back before the shell collapses the panel.
-        assertTrue(component.dispatchBack())
+        assertTrue(component.dispatchBack(wide = true))
         assertEquals(PlaybackTab.Queue, component.pageState.compactTab)
         assertEquals(PlaybackTab.Lyric, component.pageState.detailTab)
-
-        assertTrue(component.dispatchBack())
-        assertEquals(PlaybackTab.Player, component.pageState.compactTab)
-
-        // 页签栈见底后返回 false，外壳才会收起。/ Once the tab stacks are exhausted it returns false so the shell may collapse.
-        assertFalse(component.dispatchBack())
+        assertFalse(component.dispatchBack(wide = true))
     }
 
     @Test
@@ -53,7 +56,7 @@ class PlaybackComponentTest {
         component.pageState.select(PlaybackTab.Queue)
         component.dispose()
 
-        assertFalse(component.dispatchBack())
+        assertFalse(component.dispatchBack(wide = false))
     }
 
     @Test

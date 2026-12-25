@@ -1,6 +1,8 @@
 package com.zxhhyj.music.platform
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.zxhhyj.sae.data.media.MediaDataSource
 import com.zxhhyj.sae.data.media.MediaReadSession
 import com.zxhhyj.sae.domain.model.media.PlaybackSource
@@ -8,6 +10,9 @@ import com.zxhhyj.sae.data.media.http.MediaHttpTransport
 import com.zxhhyj.sae.data.media.provider.LocalStoreCapability
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.sae.platform.MediaLibrary
+import io.ktor.client.HttpClient
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 
 /**
  * wasm 端不提供的能力。
@@ -16,9 +21,16 @@ import com.zxhhyj.sae.platform.MediaLibrary
  */
 actual fun platformReadFileBytes(path: String): ByteArray? = null
 
-actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = null
+actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
+    if (bytes.isEmpty()) return@runCatching null
+    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+}.getOrNull()
 
-actual fun encodeImageBitmapToJpeg(image: ImageBitmap, quality: Int): ByteArray? = null
+actual fun encodeImageBitmapToJpeg(image: ImageBitmap, quality: Int): ByteArray? = runCatching {
+    Image.makeFromBitmap(image.asSkiaBitmap())
+        .encodeToData(EncodedImageFormat.JPEG, quality.coerceIn(0, 100))
+        ?.bytes
+}.getOrNull()
 
 actual fun createMediaFilePicker(): MediaFilePicker = UnsupportedMediaFilePicker
 
@@ -44,7 +56,10 @@ actual fun createMediaLibrary(): MediaLibrary = object : MediaLibrary {
 
 actual val platformLocalStoreCapabilities: Set<LocalStoreCapability> = emptySet()
 
-actual fun createMediaHttpTransport(): MediaHttpTransport = WasmMediaHttpTransport()
+actual fun createPlatformHttpClient(): HttpClient = createWasmKtorHttpClient()
+
+actual fun createMediaHttpTransport(): MediaHttpTransport =
+    createWasmMediaHttpTransport(platformHttpClient)
 
 actual fun createMediaDataSource(http: MediaHttpTransport): MediaDataSource = object : MediaDataSource {
     override suspend fun open(source: PlaybackSource, offset: Long): MediaReadSession =

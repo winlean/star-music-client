@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.screen.lab
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.lab
 import com.zxhhyj.music.ui.feature.SettingsRow
@@ -23,7 +23,7 @@ internal fun LabScreen(rows: List<SettingsRow>) {
             AppCenterTopBar(title = { Text(text = stringResource(Res.string.lab)) })
         },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             if (rows.isNotEmpty()) {
                 item {

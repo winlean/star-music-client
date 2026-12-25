@@ -18,7 +18,7 @@ kotlin {
             api(project(":sae-source"))
         }
         getByName("androidMain").dependencies {
-            implementation(libs.okhttp)
+            api(libs.ktor.client.okhttp)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

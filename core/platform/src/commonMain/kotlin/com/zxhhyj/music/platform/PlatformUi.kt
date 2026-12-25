@@ -12,17 +12,18 @@ import com.zxhhyj.sae.platform.MediaLibrary
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /**
- * 保持屏幕常亮（替代 FLAG_KEEP_SCREEN_ON）。非 Android 平台可 no-op。
+ * 保持屏幕常亮（Android: FLAG_KEEP_SCREEN_ON；HarmonyOS: window.setWindowKeepScreenOn；Web: no-op）。
  */
 @Composable
 expect fun KeepScreenOn(enable: Boolean)
 
 /**
- * 系统栏 / 边到边（edge-to-edge）设置。非 Android 平台 no-op。
- * @param light true 表示浅色背景（需要深色图标）
+ * 透明系统栏的图标明暗。底部菜单覆盖播放页时，两端背景可以不同。
+ * @param light 状态栏下方为浅色背景，需要深色图标。
+ * @param navigationLight 导航栏下方为浅色背景。
  */
 @Composable
-expect fun PlatformEdgeToEdge(light: Boolean)
+expect fun PlatformEdgeToEdge(light: Boolean, navigationLight: Boolean = light)
 
 /**
  * 屏幕圆角半径；不支持时返回 0.dp。
@@ -57,7 +58,7 @@ expect fun rememberNotificationPermissionState(): PermissionState
 expect fun rememberAllFilesPermissionState(): PermissionState
 
 /**
- * 退出/关闭应用（Android: finishAffinity + killProcess；HarmonyOS: 暂为 no-op）。
+ * 退出/关闭应用（Android: finishAffinity + killProcess；HarmonyOS: terminateSelf；Web: no-op）。
  * 用于“未同意隐私政策”等场景下用户点返回退出。
  */
 expect fun exitApplication()

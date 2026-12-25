@@ -1,5 +1,16 @@
 package com.zxhhyj.music.ui.screen.play
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,13 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -29,12 +40,14 @@ import com.zxhhyj.music.resources.ic_pause
 import com.zxhhyj.music.resources.ic_play
 import com.zxhhyj.music.resources.ic_skip_next
 import com.zxhhyj.music.resources.ic_skip_previous
+import com.zxhhyj.music.resources.img_nothing_cover_translucent
 import com.zxhhyj.music.resources.more
 import com.zxhhyj.music.resources.next_track
 import com.zxhhyj.music.resources.pause
 import com.zxhhyj.music.resources.play
 import com.zxhhyj.music.resources.playback_seek
 import com.zxhhyj.music.resources.previous_track
+import com.zxhhyj.music.ui.component.MusicScrollableColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.music.ui.format.toTimeString
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
@@ -43,6 +56,7 @@ import com.zxhhyj.ui.basic.AppSliderColors
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.theme.StarTheme
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -56,22 +70,40 @@ internal fun PlaybackController(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val artworkSize = minOf(maxWidth, PlaybackGeometry.artworkMaxSize,
             maxHeight * PlaybackGeometry.artworkHeightFraction)
-        Column(
-            modifier = Modifier
-                .widthIn(max = StarTheme.layout.segmentsMaxWidth)
-                .fillMaxSize()
-                // 宽屏左栏内容固定展示，不参与滚动；滚动只保留给窄/矮窗口和右栏内容。
-                // The wide-layout left pane is fixed; scrolling is reserved for narrow/short layouts
-                // and the right-hand detail pane.
-                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(vertical = StarTheme.spacing.sm),
+        MusicScrollableColumn(
+            modifier = Modifier.widthIn(max = StarTheme.layout.segmentsMaxWidth).fillMaxSize(),
+            // 宽屏左栏固定展示。
+            scrollable = scrollable,
+            contentPadding = PaddingValues(vertical = StarTheme.spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg, Alignment.CenterVertically),
         ) {
+            val artworkScale by animateFloatAsState(
+                targetValue = if (playback.paused) 0.88f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                label = "playback_artwork_scale",
+            )
+            val artworkElevation by animateDpAsState(
+                targetValue = if (playback.paused) 6.dp else 18.dp,
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+                label = "playback_artwork_elevation",
+            )
             if (artworkSize >= StarTheme.sizes.emptyIcon) {
+                val artworkShape = StarTheme.shapes.input
                 AppAsyncImage(
-                    modifier = Modifier.size(artworkSize).clip(StarTheme.shapes.input),
+                    modifier = Modifier
+                        .size(artworkSize)
+                        .graphicsLayer {
+                            scaleX = artworkScale
+                            scaleY = artworkScale
+                            shadowElevation = artworkElevation.toPx()
+                            shape = artworkShape
+                            clip = true
+                            ambientShadowColor = Color.Black.copy(alpha = 0.42f)
+                            spotShadowColor = Color.Black.copy(alpha = 0.52f)
+                        },
                     data = playback.song?.coverUrl,
+                    placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
                 )
             }
             PlaybackSongMetadata(playback.song)
@@ -91,7 +123,11 @@ internal fun PlaybackSongSummary(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
     ) {
-        AppAsyncImage(modifier = Modifier.size(StarTheme.sizes.detailBadge), data = song?.coverUrl)
+        AppAsyncImage(
+            modifier = Modifier.size(StarTheme.sizes.detailBadge),
+            data = song?.coverUrl,
+            placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+        )
         PlaybackSongMetadata(song, Modifier.weight(1f))
     }
 }
@@ -143,7 +179,7 @@ internal fun PlaybackSongMetadata(
 internal fun PlaybackProgress(playback: PlaybackSnapshot, active: Boolean) {
     val scrub = rememberPlaybackScrub(
         track = playbackScrubTrack(playback.song?.playbackKey, playback.index),
-        progressMs = playback.progress,
+        progressMs = playback.progress.value,
         durationMs = playback.duration,
         active = active,
     )
@@ -202,11 +238,21 @@ internal fun PlaybackControls(playback: PlaybackSnapshot, active: Boolean, compa
                 .size(buttonSize)
                 .scale(1.2f),
         ) {
-            Icon(
-                imageVector = vectorResource(if (playback.paused) Res.drawable.ic_play else Res.drawable.ic_pause),
-                contentDescription = stringResource(if (playback.paused) Res.string.play else Res.string.pause),
-                modifier = Modifier.fillMaxSize(),
-            )
+            AnimatedContent(
+                targetState = playback.paused,
+                contentAlignment = Alignment.Center,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.82f, stiffness = 420f), initialScale = 0.76f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.76f))
+                },
+                label = "playback_play_pause_icon",
+            ) { isPaused ->
+                Icon(
+                    imageVector = vectorResource(if (isPaused) Res.drawable.ic_play else Res.drawable.ic_pause),
+                    contentDescription = stringResource(if (isPaused) Res.string.play else Res.string.pause),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         AppIconButton(
             onClick = PlayerManager::skipToNext,

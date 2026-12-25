@@ -10,6 +10,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":sae-core"))
+            api(libs.ktor.client.core)
             implementation(libs.kotlinx.coroutines.core)
         }
     }

@@ -4,14 +4,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.navigation3.runtime.NavBackStack
-import com.zxhhyj.music.domain.library.MediaLibraryController
-import com.zxhhyj.music.domain.library.MediaLibrarySettingsController
-import com.zxhhyj.music.domain.library.PlaylistController
-import com.zxhhyj.music.domain.model.playlist.PlayListBean
-import com.zxhhyj.sae.domain.model.song.SongBean
-import com.zxhhyj.music.domain.playback.PlayerManager
-import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.navigation.StarNavigationState
+import com.zxhhyj.music.ui.component.PageSheetState
 import com.zxhhyj.music.ui.feature.PrimaryNavEntry
 import com.zxhhyj.music.ui.feature.StarPrimaryNavigation
 import com.zxhhyj.music.ui.navigation.AppBackDispatcher
@@ -30,8 +24,8 @@ import com.zxhhyj.music.ui.presentation.overlay.CoordinatorOverlayActions
 import com.zxhhyj.music.ui.presentation.overlay.OverlayActions
 import com.zxhhyj.music.ui.selection.SelectionManager
 import com.zxhhyj.music.ui.screen.medialib.MediaLibComponent
-import com.zxhhyj.music.ui.screen.medialib.localMediaImportBusy
 import com.zxhhyj.music.ui.screen.play.PlaybackComponent
+import com.zxhhyj.ui.basic.PanelState
 
 /**
  * 主导航外壳：主界面的唯一装配点，汇总页面栈、选择模式、播放组件、浮层与协调器。
@@ -86,6 +80,7 @@ internal class MainNavigationShell(
 
     /** 面板浮层条目。 */
     val sheets: SnapshotStateList<OverlayEntry<SheetDestination>> = mutableStateListOf()
+    val pageSheets = PageSheetState()
 
     val overlay: OverlayHost = SlotOverlayHost(dialogs, sheets)
     val overlayActions: OverlayActions = CoordinatorOverlayActions(overlay)
@@ -129,6 +124,44 @@ internal class MainNavigationShell(
         pageChangedListeners.toList().forEach { it() }
     }
 
+    /** 顶栏、系统手势和历史键使用同一组阻塞条件，回调执行时再读取实时状态。 */
+    val pageBackBlocked: Boolean
+        get() = dialogs.isNotEmpty() || sheets.isNotEmpty() || pageSheets.visible ||
+            playback.panelController.panelState == PanelState.EXPANDED ||
+            backDispatcher.hasHandlers || pageNavigationBlocker.blocked || mediaLib.selectionActive
+
+    // 外壳直接检查当前可见层，backDispatcher 只保留页面临时注册的处理者。
+    // A permanent shell registration would swallow system back even at the root.
+    fun dispatchBack(
+        compact: Boolean,
+        widePlayback: Boolean,
+        hasSong: Boolean,
+        privacyAgreed: Boolean,
+        onPrivacyExit: () -> Unit,
+    ): Boolean {
+        if (disposed) return false
+        // 原生 Dialog 通常自行接收返回。事件交到宿主时也不能关闭它下面的菜单。
+        dialogs.lastOrNull()?.let { dialog ->
+            if (!pageNavigationBlocker.blocked && dialog.route != DialogDestination.RefreshLocalMediaLib) {
+                overlay.dismissDialog(dialog.id)
+            }
+            return true
+        }
+        sheets.lastOrNull()?.let { sheet ->
+            if (sheet.route == SheetDestination.Start) onPrivacyExit() else overlay.popSheet()
+            return true
+        }
+        if (pageSheets.dismissTop()) return true
+        if (playback.panelController.panelState == PanelState.EXPANDED) {
+            if (!playback.dispatchBack(widePlayback, hasSong)) {
+                playback.panelController.swipeTo(PanelState.COLLAPSED)
+            }
+            return true
+        }
+        if (backDispatcher.dispatch() || pageNavigationBlocker.blocked) return true
+        return privacyAgreed && dispatchPageBack(compact)
+    }
+
     /**
      * 处理返回：先由媒体库消费，其次弹当前页，最后回到首页历史。
      */
@@ -152,5 +185,6 @@ internal class MainNavigationShell(
         mediaLib.dispose()
         dialogs.clear()
         sheets.clear()
+        pageSheets.clear()
     }
 }

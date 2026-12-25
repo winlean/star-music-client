@@ -41,12 +41,20 @@ class LocalMediaSourceProvider(
         source: MediaSource,
         parentKey: String?,
         cursor: String?,
+    ): ProviderResult<MediaPage> = browse(source, parentKey, cursor, emptyMap(), fullRescan = true)
+
+    override suspend fun browse(
+        source: MediaSource,
+        parentKey: String?,
+        cursor: String?,
+        previousItems: Map<String, MediaItem>,
+        fullRescan: Boolean,
     ): ProviderResult<MediaPage> {
         if (MediaCapability.BROWSE !in capabilities) {
             return failure(ProviderErrorCode.UNSUPPORTED, "Browsing is not supported on this platform")
         }
         return try {
-            val items = store.scan()
+            val items = store.scan(previousItems, fullRescan)
                 .map { item -> item.copy(ref = item.ref.copy(sourceId = source.id)) }
                 .filter { item -> parentKey == null || item.parentKey == parentKey }
             ProviderResult.Success(MediaPage(items = items))

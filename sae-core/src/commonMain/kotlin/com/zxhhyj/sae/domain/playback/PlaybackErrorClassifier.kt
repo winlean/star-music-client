@@ -57,9 +57,5 @@ object PlaybackErrorClassifier {
         detail: String?,
         expiresAtEpochMs: Long?,
         nowMillis: Long,
-    ): PlaybackError {
-        val expired = isTicketExpired(expiresAtEpochMs, nowMillis)
-        return if (expired) PlaybackError(PlaybackErrorCode.TICKET_EXPIRED, detail)
-        else PlaybackError(PlaybackErrorCode.UNKNOWN, detail)
-    }
+    ): PlaybackError = PlaybackError(PlaybackErrorCode.UNKNOWN, detail?.ifBlank { null })
 }

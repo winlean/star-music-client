@@ -112,6 +112,47 @@ class PageBackDispatchTest {
     }
 
     @Test
+    fun switchingBackToHomeTabAlwaysReturnsToItsRoot() {
+        val shell = MainNavigationShell()
+        try {
+            // 首页栈里进入过搜索二级页，之后切到设置再回首页时，不应该回到搜索页。
+            shell.coordinator.onMediaLibraryOutput(MediaLibraryOutput.OpenSearch)
+            assertEquals(ScreenDestination.Search(SearchScreenTabs.Single), shell.navigator.currentScreen)
+
+            shell.navigator.showHome(HomeNavigationDestination.More)
+            assertEquals(HomeNavigationDestination.More, shell.navigator.currentHome)
+
+            shell.navigator.showHome(HomeNavigationDestination.MediaLib)
+            assertEquals(HomeNavigationDestination.MediaLib, shell.navigator.currentHome)
+            assertEquals(ScreenDestination.Main, shell.navigator.currentScreen)
+            assertEquals(
+                listOf(ScreenDestination.MediaLibraryKey),
+                shell.navigationState.currentSubStack.toList(),
+            )
+        } finally {
+            shell.dispose()
+        }
+    }
+
+    @Test
+    fun switchingToATopLevelScreenReturnsToItsRoot() {
+        val shell = MainNavigationShell()
+        try {
+            shell.navigator.showScreen(ScreenDestination.Search(SearchScreenTabs.Single))
+            shell.navigator.push(ScreenDestination.Account)
+            assertEquals(ScreenDestination.Account, shell.navigator.currentScreen)
+
+            shell.navigator.showHome(HomeNavigationDestination.More)
+            shell.navigator.showScreen(ScreenDestination.Search(SearchScreenTabs.Single))
+
+            assertEquals(ScreenDestination.Search(SearchScreenTabs.Single), shell.navigator.currentScreen)
+            assertEquals(listOf(ScreenDestination.SearchKey), shell.navigationState.currentSubStack.toList())
+        } finally {
+            shell.dispose()
+        }
+    }
+
+    @Test
     fun mediaLibraryPresenterRoutesPageIntentsThroughTheShell() {
         val shell = MainNavigationShell()
         try {
@@ -176,5 +217,60 @@ class PageBackDispatchTest {
         assertFalse(shell.playback.backHandler.dispatch())
         assertFalse(shell.dispatchPageBack(compact = false))
         assertEquals(2, shell.navigator.pageCount)
+    }
+
+    @Test
+    fun wideInPagePopAlignsHistoryInsteadOfAppendingAVisit() {
+        val shell = MainNavigationShell()
+        try {
+            shell.navigator.push(ScreenDestination.Account)
+            shell.navigator.push(ScreenDestination.About)
+            val ids = shell.history.entryIds
+            val accountVisitId = ids[1]
+
+            // 例如歌曲标签编辑保存后关闭页面：pop 是一次回退，不能再追加新访问。
+            assertTrue(shell.navigator.pop())
+            assertEquals(ScreenDestination.Account, shell.navigator.currentScreen)
+            assertEquals(ids, shell.history.entryIds)
+            assertEquals(accountVisitId, shell.history.currentEntryId)
+            assertTrue(shell.history.canGoForward)
+
+            // 宽屏顶栏的「后退」不能再回到刚刚退出的 About。
+            assertTrue(shell.navigator.historyBack())
+            assertEquals(ScreenDestination.Main, shell.navigator.currentScreen)
+            assertTrue(shell.navigator.historyForward())
+            assertEquals(ScreenDestination.Account, shell.navigator.currentScreen)
+            assertTrue(shell.navigator.historyForward())
+            assertEquals(ScreenDestination.About, shell.navigator.currentScreen)
+        } finally {
+            shell.dispose()
+        }
+    }
+
+    @Test
+    fun widePopUpToAlignsHistoryWithTheKeptPage() {
+        val shell = MainNavigationShell()
+        try {
+            shell.navigator.push(ScreenDestination.PlayList)
+            shell.navigator.push(ScreenDestination.PlayListCnt("playlist-a"))
+            shell.navigator.push(ScreenDestination.Account)
+            val ids = shell.history.entryIds
+            val playListVisitId = ids[1]
+
+            assertTrue(shell.navigator.popUpTo { it == ScreenDestination.PlayList })
+            assertEquals(ScreenDestination.PlayList, shell.navigator.currentScreen)
+            assertEquals(ids, shell.history.entryIds)
+            assertEquals(playListVisitId, shell.history.currentEntryId)
+            assertTrue(shell.history.canGoForward)
+
+            assertTrue(shell.navigator.historyBack())
+            assertEquals(ScreenDestination.Main, shell.navigator.currentScreen)
+            assertTrue(shell.navigator.historyForward())
+            assertEquals(ScreenDestination.PlayList, shell.navigator.currentScreen)
+            assertTrue(shell.navigator.historyForward())
+            assertEquals(ScreenDestination.PlayListCnt("playlist-a"), shell.navigator.currentScreen)
+        } finally {
+            shell.dispose()
+        }
     }
 }

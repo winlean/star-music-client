@@ -113,6 +113,9 @@ class MainNavigationTest {
         ScreenDestination.Theme to MainNavigationItem.More,
         ScreenDestination.Account to MainNavigationItem.More,
         ScreenDestination.Stats to MainNavigationItem.More,
+        ScreenDestination.Downloads to MainNavigationItem.More,
+        ScreenDestination.Audio to MainNavigationItem.More,
+        ScreenDestination.AudioOutput to MainNavigationItem.More,
     ) + SearchScreenTabs.entries.map { tab ->
         ScreenDestination.Search(tab) to MainNavigationItem.Search
     }

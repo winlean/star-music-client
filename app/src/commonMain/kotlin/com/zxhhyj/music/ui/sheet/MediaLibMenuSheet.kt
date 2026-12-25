@@ -1,11 +1,11 @@
 package com.zxhhyj.music.ui.sheet
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.domain.settings.SongSortEnum
 import com.zxhhyj.music.domain.library.MediaLibraryController
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -17,9 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
-import com.zxhhyj.sae.domain.model.media.LocalMediaSource
-import com.zxhhyj.sae.domain.model.media.ScanRejection
-import com.zxhhyj.sae.domain.model.media.ScanResult
 import com.zxhhyj.music.platform.rememberMediaPermissionState
 import com.zxhhyj.music.resources.ic_material_source
 import com.zxhhyj.music.resources.media_library_settings
@@ -28,9 +25,7 @@ import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.music.ui.navigation.MainNavigator
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.ui.screen.medialib.localLibraryNameResource
-import com.zxhhyj.ui.basic.ComposeToast
 import com.zxhhyj.music.ui.screen.medialib.localMediaImportBusy
-import com.zxhhyj.music.ui.screen.medialib.scanFailureText
 import com.zxhhyj.ui.basic.RoundColumn
 import com.zxhhyj.ui.basic.item.Item
 import com.zxhhyj.ui.basic.item.ItemCheckbox
@@ -56,6 +51,7 @@ import com.zxhhyj.music.resources.song_duration
 import com.zxhhyj.music.resources.song_name
 import com.zxhhyj.music.resources.sort_by
 import com.zxhhyj.music.resources.source_refresh_all
+import com.zxhhyj.music.ui.dialog.runRefreshAllAndReportFailures
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 
 private val SongSortEnum.itemName: String
@@ -99,26 +95,7 @@ fun MediaLibMenuSheet(
             try {
                 // 保留任务所属的 Sheet，完成后再关闭；拒权时不会触碰本地索引。
                 // Keep the task's sheet alive until completion; denied permission never reaches the local index.
-                val displayNames = MediaLibraryController.sources.value.associate { it.id to it.displayName }
-                val report = MediaLibraryController.scanAll()
-                val failures = report.results.mapNotNull { (sourceId, result) ->
-                    if (result is ScanResult.Rejected && result.reason == ScanRejection.SOURCE_DISABLED) {
-                        return@mapNotNull null
-                    }
-                    val failure = scanFailureText(result)?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    val displayName = displayNames[sourceId]
-                        ?: MediaLibraryController.sources.value.firstOrNull { it.id == sourceId }?.displayName
-                    val sourceName = if (sourceId == LOCAL_MEDIA_SOURCE_ID && displayName == LocalMediaSource.displayName) {
-                        localSourceName
-                    } else {
-                        displayName?.ifBlank { sourceId } ?: sourceId
-                    }
-                    "$sourceName: $failure"
-                }
-                if (failures.isNotEmpty()) {
-                    ComposeToast.postToast(failures.joinToString("\n"))
-                }
+                runRefreshAllAndReportFailures(localSourceName)
                 actions.dismissSheet()
             } finally {
                 refreshing = false
@@ -131,7 +108,7 @@ fun MediaLibMenuSheet(
             requestBatchScan()
         }
     }
-    LazyColumn {
+    MusicLazyColumn {
         item {
             ItemSubTitle {
                 Text(text = stringResource(Res.string.shortcut_add))

@@ -113,9 +113,13 @@ object MediaLibraryController {
             publish(MediaCatalogState.Loading)
         }
         try {
+            PlatformLog.d("MediaIndex", "initialize start")
             mediaEngine.initialize()
+            PlatformLog.d("MediaIndex", "engine initialized")
             libraryData.ensureLoaded()
+            PlatformLog.d("MediaIndex", "library data loaded")
             refreshCatalog()
+            PlatformLog.d("MediaIndex", "catalog ready")
             indexState.value = MediaIndexState.Ready
             observation = scope.launch {
                 combine(mediaEngine.snapshot, snapshotFlow { preferences() }) { _, _ -> Unit }
@@ -200,7 +204,8 @@ object MediaLibraryController {
 
     suspend fun resolvePlayback(ref: MediaItemRef): ProviderResult<PlaybackSource> = mediaEngine.resolvePlayback(ref)
 
-    suspend fun scan(sourceId: String): ScanResult = commitAndProject { mediaEngine.scan(sourceId) }
+    suspend fun scan(sourceId: String, fullRescan: Boolean = false): ScanResult =
+        commitAndProject { mediaEngine.scan(sourceId, fullRescan) }
 
     /**
      * 云曲库同步。默认强制刷新；后台自动同步显式传 force=false，在近期成功过时复用本地索引。
@@ -272,12 +277,12 @@ object MediaLibraryController {
         })
     }
 
-    suspend fun scanAll(): BatchScanReport {
+    suspend fun scanAll(fullRescan: Boolean = false): BatchScanReport {
         val failure = indexFailure()
         if (failure != null) return BatchScanReport(sources.value.map { source ->
             SourceScanResult(source.id, if (source.enabled) failure else ScanResult.Rejected(ScanRejection.SOURCE_DISABLED))
         })
-        return mediaEngine.scanAll().also { report ->
+        return mediaEngine.scanAll(fullRescan).also { report ->
             if (report.results.any { it.result is ScanResult.Committed }) refreshCatalog()
         }
     }

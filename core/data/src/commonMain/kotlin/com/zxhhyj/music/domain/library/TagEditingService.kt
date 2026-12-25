@@ -45,6 +45,13 @@ object TagEditingService {
 
     val available: Boolean get() = TagLibMetadataAdapter.writeAvailable
 
+    /** 判断指定条目在当前平台是否可写标签；只读 URI 本地引用返回 false。 / Whether this song can be tag-edited on the current platform. */
+    fun canEdit(song: SongBean): Boolean {
+        if (!available) return false
+        val (sourceId, itemKey) = decodeSongKey(song.storageKey())
+        return sourceId != LOCAL_MEDIA_SOURCE_ID || !itemKey.contains("://")
+    }
+
     /** 从 UI 的 [SongBean] 入口编辑：按稳定 key 找回索引条目后走同一条写入链路。 / Edit from a UI [SongBean]. */
     suspend fun edit(song: SongBean, patch: MetadataPatch): TagEditOutcome {
         val (sourceId, itemKey) = decodeSongKey(song.storageKey())
@@ -60,6 +67,9 @@ object TagEditingService {
             ?: return TagEditOutcome.Failure("Song not found in the media index: ${item.ref.itemKey}")
 
         val remote = current.ref.sourceId != LOCAL_MEDIA_SOURCE_ID
+        if (!remote && current.ref.itemKey.contains("://")) {
+            return TagEditOutcome.Unsupported("Local URI files are read-only on this platform")
+        }
         val path = if (remote) {
             // 云端歌曲先下载到本地缓存，再在缓存文件上执行 TagLib 写入。
             PlayerManager.ensureCached(current.toSongBean())

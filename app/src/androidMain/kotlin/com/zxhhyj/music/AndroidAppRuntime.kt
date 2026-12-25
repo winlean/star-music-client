@@ -1,24 +1,36 @@
 package com.zxhhyj.music
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.zxhhyj.music.app.AppInitializer
 import com.zxhhyj.music.di.initStarKoin
 import com.zxhhyj.music.app.startup.RuntimeStartup
 import com.zxhhyj.music.app.startup.StartupOrder
 import com.zxhhyj.music.app.startup.createRuntimePlan
 import com.zxhhyj.music.data.media.SaeRuntime
-import com.zxhhyj.sae.platform.AndroidAudioSinkFactory
+import com.zxhhyj.sae.platform.AndroidFloatAudioSinkFactory
 import com.zxhhyj.music.platform.AndroidPlatform
-import com.zxhhyj.sae.platform.FfmpegAudioDecoderFactory
+import com.zxhhyj.sae.platform.FfmpegPcmF32DecoderFactory
 import com.zxhhyj.sae.platform.audio.DefaultEffectRackFactory
-import com.zxhhyj.sae.platform.createPcm16MusicPlayer
+import com.zxhhyj.sae.platform.createPcmF32MusicPlayer
 import com.zxhhyj.music.platform.mediaDataSource
+import com.zxhhyj.music.platform.platformHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
 fun initializeAndroidApp(application: Application, requestPlaybackService: () -> Unit) {
     AndroidPlatform.init(application)
+    // 三端统一通过共享 Ktor HttpClient 为 Coil 提供网络请求。
+    SingletonImageLoader.setSafe { context ->
+        ImageLoader.Builder(context)
+            .components {
+                add(KtorNetworkFetcherFactory(httpClient = { platformHttpClient }))
+            }
+            .build()
+    }
     initStarKoin()
     val foregroundPlayback = RuntimeStartup("android.playback-service", StartupOrder.PlaybackListeners) {
         graph.player.pause.onEach { if (!it) requestPlaybackService() }.launchIn(scope)
@@ -27,9 +39,9 @@ fun initializeAndroidApp(application: Application, requestPlaybackService: () ->
     AppInitializer.initialize(
         createRuntimePlan(
             createPlayer = {
-                createPcm16MusicPlayer(
-                    decoderFactory = FfmpegAudioDecoderFactory(),
-                    sinkFactory = AndroidAudioSinkFactory(),
+                createPcmF32MusicPlayer(
+                    decoderFactory = FfmpegPcmF32DecoderFactory(),
+                    sinkFactory = AndroidFloatAudioSinkFactory(),
                     dataSource = mediaDataSource,
                     effectRackFactory = DefaultEffectRackFactory(),
                     hooks = SaeRuntime.playbackHooks,

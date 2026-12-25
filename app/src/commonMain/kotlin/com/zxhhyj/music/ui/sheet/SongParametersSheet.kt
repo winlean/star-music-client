@@ -4,12 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.zxhhyj.sae.domain.model.song.SongBean
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.format.timestampToString
 import com.zxhhyj.music.ui.format.toTimeString
 import com.zxhhyj.music.platform.copyTextToClipboard
@@ -42,7 +42,7 @@ import com.zxhhyj.music.resources.unknown
 fun SongParametersSheet(
     song: SongBean,
 ) {
-    LazyColumn {
+    MusicLazyColumn {
         item {
             ItemSpacer()
         }

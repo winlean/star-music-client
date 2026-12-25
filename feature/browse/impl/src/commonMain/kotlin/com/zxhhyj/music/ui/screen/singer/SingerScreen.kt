@@ -3,7 +3,6 @@ package com.zxhhyj.music.ui.screen.singer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import com.zxhhyj.ui.basic.StarAdaptiveGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -12,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_material_search
 import com.zxhhyj.music.resources.singer
+import com.zxhhyj.music.ui.component.MusicAdaptiveGrid
 import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.item.ArtistItem
 import com.zxhhyj.music.ui.model.UiState
@@ -64,7 +64,7 @@ fun SingerScreen(
             end = insets.calculateRightPadding(layoutDirection) + horizontalPadding,
             bottom = insets.calculateBottomPadding()
         )
-        StarAdaptiveGrid(
+        MusicAdaptiveGrid(
             modifier = Modifier.fillMaxSize(),
             contentPadding = gridContentPadding,
         ) {

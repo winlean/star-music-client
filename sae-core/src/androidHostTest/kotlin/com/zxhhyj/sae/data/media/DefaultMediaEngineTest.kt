@@ -9,6 +9,7 @@ import com.zxhhyj.sae.data.media.provider.MediaSourceProviderRegistry
 import com.zxhhyj.sae.domain.model.media.AudioMetadata
 import com.zxhhyj.sae.domain.model.media.MediaCapability
 import com.zxhhyj.sae.domain.model.media.MediaItem
+import com.zxhhyj.sae.domain.model.media.MediaItemKind
 import com.zxhhyj.sae.domain.model.media.MediaItemRef
 import com.zxhhyj.sae.domain.model.media.MediaSource
 import com.zxhhyj.sae.domain.model.media.MediaSourceState
@@ -478,12 +479,169 @@ class DefaultMediaEngineTest {
         }
     }
 
+    @Test
+    fun concurrentFolderBrowseBoundsParallelismAndCollectsNestedFolders() = runBlocking {
+        withTimeout(5_000) {
+            val source = source("tree")
+            val index = FakeIndex()
+            val active = AtomicInteger()
+            val peak = AtomicInteger()
+            val visitedCounts = ConcurrentHashMap<String, AtomicInteger>()
+            val firstBatchReady = CompletableDeferred<Unit>()
+            val releaseBatch = CompletableDeferred<Unit>()
+            val folderProvider = object : MediaSourceProvider {
+                override val type = "fake"
+                override val displayName = "Tree"
+                override val capabilities = setOf(MediaCapability.BROWSE, MediaCapability.PLAY)
+                override suspend fun test(source: MediaSource) = ProviderResult.Success(Unit)
+                override suspend fun resolvePlayback(source: MediaSource, ref: MediaItemRef) =
+                    ProviderResult.Success(PlaybackSource(uri = "https://example.test/${ref.itemKey}"))
+
+                override suspend fun browse(
+                    source: MediaSource,
+                    parentKey: String?,
+                    cursor: String?,
+                ): ProviderResult<MediaPage> {
+                    if (parentKey == null) {
+                        val artists = (1..10).map { folder(source, "artist-$it") }
+                        return ProviderResult.Success(MediaPage(artists + folder(source, "artist-1")))
+                    }
+                    visitedCounts.computeIfAbsent(parentKey) { AtomicInteger() }.incrementAndGet()
+                    val nowActive = active.incrementAndGet()
+                    peak.accumulateAndGet(nowActive, ::maxOf)
+                    try {
+                        if (parentKey.startsWith("artist-")) {
+                            if (nowActive >= 6) firstBatchReady.complete(Unit)
+                            firstBatchReady.await()
+                            releaseBatch.complete(Unit)
+                            releaseBatch.await()
+                            val albumKey = "album-${parentKey.removePrefix("artist-")}"
+                            return page(folder(source, albumKey))
+                        }
+                        return page(track(source, "song-$parentKey"))
+                    } finally {
+                        active.decrementAndGet()
+                    }
+                }
+            }
+            val engine = DefaultMediaEngine(
+                index = index,
+                providers = MediaSourceProviderRegistry(listOf(FakeFactory(folderProvider))),
+                sourceStore = InMemoryStore(listOf(localSource.copy(enabled = false), source)),
+            )
+            try {
+                engine.initialize()
+                val committed = assertIs<ScanResult.Committed>(engine.scan(source.id))
+                assertEquals(10, committed.report.itemCount)
+                assertEquals(6, peak.get())
+                assertTrue(visitedCounts.values.all { it.get() == 1 })
+                val expectedKeys = (1..10).map { "song-album-$it" }.toSet()
+                assertEquals(expectedKeys, engine.snapshot.value.items[source.id].orEmpty().map { it.ref.itemKey }.toSet())
+            } finally {
+                engine.close()
+            }
+        }
+    }
+
+    @Test
+    fun concurrentFolderFailureDiscardsPartialResultsAndKeepsPreviousSnapshot() = runBlocking {
+        withTimeout(5_000) {
+            val source = source("tree-fail")
+            val previous = listOf(track(source, "old"))
+            val index = FakeIndex(previous)
+            val failure = ProviderError(ProviderErrorCode.NETWORK, "Album failed")
+            val folderProvider = object : MediaSourceProvider {
+                override val type = "fake"
+                override val displayName = "TreeFail"
+                override val capabilities = setOf(MediaCapability.BROWSE, MediaCapability.PLAY)
+                override suspend fun test(source: MediaSource) = ProviderResult.Success(Unit)
+                override suspend fun resolvePlayback(source: MediaSource, ref: MediaItemRef) =
+                    ProviderResult.Success(PlaybackSource(uri = "https://example.test/${ref.itemKey}"))
+
+                override suspend fun browse(
+                    source: MediaSource,
+                    parentKey: String?,
+                    cursor: String?,
+                ): ProviderResult<MediaPage> = when (parentKey) {
+                    null -> page(folder(source, "ok"), folder(source, "boom"))
+                    "ok" -> page(track(source, "partial-song"))
+                    "boom" -> ProviderResult.Failure(failure)
+                    else -> page()
+                }
+            }
+            val engine = DefaultMediaEngine(
+                index = index,
+                providers = MediaSourceProviderRegistry(listOf(FakeFactory(folderProvider))),
+                sourceStore = InMemoryStore(listOf(localSource.copy(enabled = false), source)),
+            )
+            try {
+                engine.initialize()
+                val result = assertIs<ScanResult.Failed>(engine.scan(source.id))
+                assertEquals(failure, assertIs<ScanError.Provider>(result.error).error)
+                assertTrue(index.replacements.isEmpty())
+                assertSnapshot(engine, source, previous)
+            } finally {
+                engine.close()
+            }
+        }
+    }
+
+    @Test
+    fun scanPassesPreviousItemsByDefaultAndClearsThemOnFullRescan() = runBlocking {
+        val source = source("incremental")
+        val initial = track(source, "track-1")
+        val index = FakeIndex(listOf(initial))
+        val calls = mutableListOf<Pair<Boolean, Map<String, MediaItem>>>()
+        val incrementalProvider = object : MediaSourceProvider {
+            override val type = "fake"
+            override val displayName = "Incremental"
+            override val capabilities = setOf(MediaCapability.BROWSE, MediaCapability.PLAY)
+            override suspend fun test(source: MediaSource) = ProviderResult.Success(Unit)
+            override suspend fun resolvePlayback(source: MediaSource, ref: MediaItemRef) =
+                ProviderResult.Success(PlaybackSource(uri = "https://example.test/${ref.itemKey}"))
+            override suspend fun browse(source: MediaSource, parentKey: String?, cursor: String?) = page(initial)
+            override suspend fun browse(
+                source: MediaSource,
+                parentKey: String?,
+                cursor: String?,
+                previousItems: Map<String, MediaItem>,
+                fullRescan: Boolean,
+            ): ProviderResult<MediaPage> {
+                calls += fullRescan to previousItems
+                return page(initial)
+            }
+        }
+        val engine = DefaultMediaEngine(
+            index = index,
+            providers = MediaSourceProviderRegistry(listOf(FakeFactory(incrementalProvider))),
+            sourceStore = InMemoryStore(listOf(localSource.copy(enabled = false), source)),
+        )
+        try {
+            engine.initialize()
+            assertIs<ScanResult.Committed>(engine.scan(source.id))
+            assertEquals(false, calls.last().first)
+            assertEquals(mapOf("track-1" to initial), calls.last().second)
+
+            assertIs<ScanResult.Committed>(engine.scan(source.id, fullRescan = true))
+            assertEquals(true, calls.last().first)
+            assertTrue(calls.last().second.isEmpty())
+        } finally {
+            engine.close()
+        }
+    }
+
     private fun assertSnapshot(engine: DefaultMediaEngine, source: MediaSource, expected: List<MediaItem>) {
         assertEquals(expected, engine.snapshot.value.items[source.id])
     }
 
     private companion object {
         fun source(id: String) = MediaSource(id = id, providerType = "fake", displayName = id)
+
+        fun folder(source: MediaSource, key: String) = MediaItem(
+            ref = MediaItemRef(source.id, key),
+            name = key,
+            kind = MediaItemKind.FOLDER,
+        )
 
         fun track(source: MediaSource, key: String) = MediaItem(
             ref = MediaItemRef(source.id, key),

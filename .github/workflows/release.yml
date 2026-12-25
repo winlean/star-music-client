@@ -1,0 +1,107 @@
+name: Release Client
+
+on:
+  push:
+    tags:
+      - 'client-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Package Client Release
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_MAX_WORKERS: '4'
+    steps:
+      - name: Determine release version
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ver="${{ inputs.version }}"
+            ver="${ver#client-v}"
+            ver="${ver#v}"
+            tag="client-v${ver}"
+          else
+            tag="${GITHUB_REF_NAME}"
+            ver="${tag#client-v}"
+            ver="${ver#v}"
+          fi
+          code=$(( $(date +%s) / 60 ))
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache Android SDK & NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/star-music-client
+          key: client-android-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      - name: Install Android SDK, NDK and CMake
+        run: bash .github/scripts/setup-android-sdk.sh
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify, build Web and Android release APK
+        env:
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.code }}
+        run: |
+          ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
+            verifyArchitectureBoundaries \
+            verifyFeatureBoundaries \
+            verifySaeBoundaries \
+            testAndroidHostTest \
+            :app-wasm:wasmJsBrowserDistribution \
+            :app-android:assembleRelease
+
+          out=build/release
+          rm -rf "$out"
+          mkdir -p "$out"
+          web_artifact="star-music-web-${APP_VERSION_NAME}.tar.zst"
+          android_artifact="star-music-client-${APP_VERSION_NAME}-android-release-debug-signed.apk"
+          tar --zstd -cf "$out/$web_artifact" -C app-wasm/build/dist/wasmJs/productionExecutable .
+          cp app-android/build/outputs/apk/release/app-android-release.apk "$out/$android_artifact"
+          (cd "$out" && sha256sum "$web_artifact" "$android_artifact" > SHA256SUMS)
+
+      - name: Upload GitHub Release assets
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            build/release/star-music-web-${VER}.tar.zst \
+            build/release/star-music-client-${VER}-android-release-debug-signed.apk \
+            build/release/SHA256SUMS \
+            --title "Star Music Client $VER" \
+            --notes "Star Music Client $VER (Web player + Android APK)" || \
+          gh release upload "$TAG" --clobber \
+            build/release/star-music-web-${VER}.tar.zst \
+            build/release/star-music-client-${VER}-android-release-debug-signed.apk \
+            build/release/SHA256SUMS

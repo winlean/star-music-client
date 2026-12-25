@@ -38,14 +38,16 @@ class MediaSourceViewModelTest {
         override val importingLocal = MutableStateFlow(false)
         var snapshot: MediaCatalog = MediaCatalog.Empty
         var lastScanSourceId: String? = null
+        var lastFullRescan: Boolean? = null
         var lastEnabled: Pair<String, Boolean>? = null
         var lastRemovedSourceId: String? = null
 
         override fun source(sourceId: String) = snapshot.source(sourceId)
         override fun songs(sourceId: String) = snapshot.sourceSongs(sourceId)
 
-        override suspend fun scan(sourceId: String): ScanResult {
+        override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult {
             lastScanSourceId = sourceId
+            lastFullRescan = fullRescan
             return ScanResult.Committed(ScanReport(sourceId, 1))
         }
 
@@ -155,6 +157,10 @@ class MediaSourceViewModelTest {
 
         viewModel.scan()
         assertEquals(source.id, repository.lastScanSourceId)
+        assertEquals(false, repository.lastFullRescan)
+
+        viewModel.scan(fullRescan = true)
+        assertEquals(true, repository.lastFullRescan)
 
         viewModel.setEnabled(false)
         assertEquals(source.id to false, repository.lastEnabled)

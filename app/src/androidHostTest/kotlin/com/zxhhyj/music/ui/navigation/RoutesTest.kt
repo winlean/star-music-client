@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-/** 路由层级：24 个页面、7 个对话框、9 个面板；条目身份由 Decompose 的 Child.key 决定。/ Route hierarchy: 24 pages, 7 dialogs, 9 sheets; entry identity lives in Decompose's `Child.key`. */
+/** 路由层级：24 个页面、7 个对话框、12 个面板；条目身份由 Decompose 的 Child.key 决定。/ Route hierarchy: 24 pages, 7 dialogs, 12 sheets; entry identity lives in Decompose's `Child.key`. */
 class RoutesTest {
 
     @Test
@@ -39,8 +39,11 @@ class RoutesTest {
             ScreenDestination.Account,
             ScreenDestination.LocalMediaLib,
             ScreenDestination.Stats,
+            ScreenDestination.Downloads,
+            ScreenDestination.Audio,
+            ScreenDestination.AudioOutput,
         )
-        assertEquals(21, routes.size)
+        assertEquals(24, routes.size)
     }
 
     @Test
@@ -76,8 +79,11 @@ class RoutesTest {
             SheetDestination.Timer,
             SheetDestination.Start,
             SheetDestination.Equalizer,
+            SheetDestination.OutputSampleRate,
+            SheetDestination.ResamplerQuality,
+            SheetDestination.KeyboardShortcuts,
         )
-        assertEquals(9, sheets.size)
+        assertEquals(12, sheets.size)
     }
 
     @Test

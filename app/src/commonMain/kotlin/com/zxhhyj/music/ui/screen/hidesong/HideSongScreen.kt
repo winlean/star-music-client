@@ -2,11 +2,11 @@ package com.zxhhyj.music.ui.screen.hidesong
 
 import com.zxhhyj.music.domain.library.MediaLibraryController
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.model.UiState
 import com.zxhhyj.music.ui.presentation.library.readPage
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.theme.LocalContentColor
@@ -42,7 +42,7 @@ fun HiddenSongScreen() {
             AppCenterTopBar(title = { Text(text = stringResource(Res.string.hidden_songs)) })
         }) { insets ->
         EmptyStateBox(empty = songs.isEmpty()) {
-            LazyColumn(
+            MusicLazyColumn(
                 modifier = Modifier.fillMaxSize(), contentPadding = insets) {
                 roundColumn {
                     items(songs) {

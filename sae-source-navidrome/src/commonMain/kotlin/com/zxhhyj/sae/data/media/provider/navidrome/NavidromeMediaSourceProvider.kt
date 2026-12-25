@@ -247,6 +247,7 @@ internal fun audioMimeType(suffix: String): String? = when (suffix.lowercase()) 
     "opus" -> "audio/opus"
     "wav" -> "audio/wav"
     "aiff", "aif" -> "audio/aiff"
+    "mka" -> "audio/x-matroska"
     "ape" -> "audio/ape"
     "wv" -> "audio/wavpack"
     else -> null

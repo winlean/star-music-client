@@ -54,11 +54,11 @@ interface MediaEngine {
     suspend fun setSourceEnabled(sourceId: String, enabled: Boolean)
     suspend fun removeSource(sourceId: String)
 
-    /** 完整扫描并提交一个源的快照。 / Scans and commits a complete snapshot for one source. */
-    suspend fun scan(sourceId: String): ScanResult
+    /** 扫描并提交一个源的快照；默认按已索引元数据增量跳过未变更条目，[fullRescan] 为 true 时强制全量重扫。 */
+    suspend fun scan(sourceId: String, fullRescan: Boolean = false): ScanResult
 
     /** 报告所有已配置源的结果，不扫描禁用源。 / Reports an outcome for every configured source, without scanning disabled sources. */
-    suspend fun scanAll(): BatchScanReport
+    suspend fun scanAll(fullRescan: Boolean = false): BatchScanReport
 
     /** 只增量写入所选条目，不替换快照；通用引擎不假定来源是本地库。 / Upserts selected items for one registered source without replacing the snapshot. */
     suspend fun importLocalItems(items: List<MediaItem>): ScanResult

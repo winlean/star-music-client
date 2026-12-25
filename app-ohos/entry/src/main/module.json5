@@ -7,8 +7,7 @@
     "deviceTypes": [
       "phone",
       "tablet",
-      "2in1",
-      "wearable"
+      "2in1"
     ],
     "deliveryWithInstall": true,
     "installationFree": false,
@@ -21,6 +20,10 @@
       {
         // 持久化 Picker 返回的文件授权，重启后无需重新选择（本地媒体库引用原文件，不复制）。
         "name": "ohos.permission.FILE_ACCESS_PERSIST"
+      },
+      {
+        // 后台持续播放音频需要申请长时任务权限。
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
       }
     ],
     "abilities": [
@@ -33,6 +36,9 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        "backgroundModes": [
+          "audioPlayback"
+        ],
         "skills": [
           {
             "entities": [
@@ -40,6 +46,21 @@
             ],
             "actions": [
               "action.system.home"
+            ]
+          },
+          {
+            "entities": [
+              "entity.system.default"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "utd": "general.audio",
+                "maxFileSupported": 1
+              }
             ]
           }
         ]

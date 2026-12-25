@@ -1,7 +1,6 @@
 package com.zxhhyj.music.ui.screen.medialib
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,7 +62,9 @@ import com.zxhhyj.music.resources.media_section_sources
 import com.zxhhyj.music.resources.nothing
 import com.zxhhyj.music.resources.song_count_short
 import com.zxhhyj.music.resources.source_error_io
-import com.zxhhyj.music.resources.source_refresh_description
+import com.zxhhyj.music.resources.source_refresh_all
+import com.zxhhyj.music.resources.source_refresh_all_hint
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.ErrorContent
 import com.zxhhyj.ui.basic.ComposeToast
 import com.zxhhyj.ui.basic.LoadingContent
@@ -121,33 +121,60 @@ fun MediaLibrarySettingsScreen(
     val sourcesState by viewModel.sourcesState.collectAsState(initial = UiState.Idle)
     val pageState by viewModel.pageState.collectAsState()
     val importingLocal by viewModel.importingLocal.collectAsState()
-    val localSource = (sourcesState as? UiState.Content)?.data?.firstOrNull { it.source.id == LOCAL_MEDIA_SOURCE_ID }
+    val sources = (sourcesState as? UiState.Content)?.data.orEmpty()
+    val localSource = sources.firstOrNull { it.source.id == LOCAL_MEDIA_SOURCE_ID }
+    val hasEnabledLocal = localScan != null && localSource?.source?.enabled == true
     val canRequestLocalRefresh = localScan != null && localSource != null &&
         localSource.source.enabled && !localSource.isSyncing && !importingLocal
+    val canRequestRefreshAll = !importingLocal && sources.any { row ->
+        row.source.enabled && !row.isSyncing && (row.source.id != LOCAL_MEDIA_SOURCE_ID || localScan != null)
+    }
     if (importingLocal) BlockPageNavigationWhileActive()
     val mediaPermissionState = rememberMediaPermissionState()
     var showNavidromeDialog by rememberComponentState("show_navidrome_dialog") { false }
     var showAddSourceChooser by rememberComponentState("show_add_source_chooser") { false }
+    var actionSourceId by remember { mutableStateOf<String?>(null) }
     var pendingUserRefresh by rememberComponentState("pending_user_refresh") { false }
+    var pendingLocalSingleScan by rememberComponentState("pending_local_single_scan") { false }
     var editingSource by remember { mutableStateOf<MediaSource?>(null) }
     var deletingSource by remember { mutableStateOf<MediaSource?>(null) }
 
-    fun requestLocalRefresh() {
-        if (!canRequestLocalRefresh) return
-        if (mediaPermissionState.granted) {
+    fun requestRefreshAll() {
+        if (!canRequestRefreshAll) return
+        if (hasEnabledLocal && !mediaPermissionState.granted) {
+            pendingUserRefresh = true
+            pendingLocalSingleScan = false
+            mediaPermissionState.request()
+        } else {
             pendingUserRefresh = false
             viewModel.requestLocalRefresh()
+        }
+    }
+
+    fun requestLocalSingleScan() {
+        if (!canRequestLocalRefresh) return
+        if (mediaPermissionState.granted) {
+            pendingLocalSingleScan = false
+            scope.launch { postScanFeedback(viewModel.scanSource(LOCAL_MEDIA_SOURCE_ID, fullRescan = true)) }
         } else {
-            pendingUserRefresh = true
+            pendingLocalSingleScan = true
+            pendingUserRefresh = false
             mediaPermissionState.request()
         }
     }
 
     // 只在明确的待刷新状态下续做，页面访问或界面重建时不做。    // Resume only an explicit pending refresh, never a page visit or an unrelated permission grant.
-    LaunchedEffect(localScan != null, pendingUserRefresh, mediaPermissionState.granted) {
-        if (pendingUserRefresh && (localScan == null || mediaPermissionState.granted)) {
+    LaunchedEffect(localScan != null, pendingUserRefresh, pendingLocalSingleScan, mediaPermissionState.granted) {
+        if (pendingUserRefresh && (!hasEnabledLocal || mediaPermissionState.granted)) {
             pendingUserRefresh = false
-            if (canRequestLocalRefresh) viewModel.requestLocalRefresh()
+            if (canRequestRefreshAll) {
+                viewModel.requestLocalRefresh()
+            }
+        } else if (pendingLocalSingleScan && (localScan == null || mediaPermissionState.granted)) {
+            pendingLocalSingleScan = false
+            if (canRequestLocalRefresh) {
+                postScanFeedback(viewModel.scanSource(LOCAL_MEDIA_SOURCE_ID, fullRescan = true))
+            }
         }
     }
 
@@ -176,7 +203,6 @@ fun MediaLibrarySettingsScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
     AppScaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -192,8 +218,9 @@ fun MediaLibrarySettingsScreen(
             )
         },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(),
+            scrollbarInsets = insets,
             contentPadding = PaddingValues(
                 top = insets.calculateTopPadding(),
                 bottom = insets.calculateBottomPadding() +
@@ -236,48 +263,28 @@ fun MediaLibrarySettingsScreen(
                             ColumnDividerList(state.data.size) { index ->
                                 val row = state.data[index]
                                 val source = row.source
-                                val isLocal = source.id == LOCAL_MEDIA_SOURCE_ID
                                 MediaLibrarySourceItem(
                                     row = row,
-                                    showScan = !isLocal || localScan != null,
-                                    scanEnabled = !isLocal || canRequestLocalRefresh,
-                                    onScan = {
-                                        if (isLocal) {
-                                            requestLocalRefresh()
-                                        } else {
-                                            scope.launch { postScanFeedback(viewModel.scanSource(source.id)) }
-                                        }
-                                    },
-                                    onSetEnabled = { enabled ->
-                                         scope.launch { runSourceChange { viewModel.setSourceEnabled(source.id, enabled) } }
-                                     },
-                                    onEdit = {
-                                        if (source.providerType == MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD) {
-                                            viewModel.openAccount()
-                                        } else {
-                                            editingSource = source
-                                        }
-                                    },
-                                    onDelete = { deletingSource = source },
+                                    onShowActions = { actionSourceId = source.id },
                                     onOpen = { viewModel.openMediaSource(source.id) },
                                 )
                             }
                         }
                     }
-                    if (localScan != null) {
+                    if (sources.isNotEmpty() || localScan != null) {
                         ItemDivider()
                         Item(
                             icon = {
                                 Icon(
-                                    imageVector = vectorResource(localScan.icon),
+                                    imageVector = vectorResource(Res.drawable.ic_material_refresh),
                                     contentDescription = null,
                                     modifier = Modifier.size(StarTheme.sizes.iconDefault),
                                 )
                             },
-                            text = { Text(stringResource(localScan.title)) },
-                            subText = { Text(localScan.subtitle()) },
-                            enabled = canRequestLocalRefresh,
-                            onClick = { requestLocalRefresh() },
+                            text = { Text(stringResource(Res.string.source_refresh_all)) },
+                            subText = { Text(stringResource(Res.string.source_refresh_all_hint)) },
+                            enabled = canRequestRefreshAll,
+                            onClick = { requestRefreshAll() },
                         )
                     }
                 }
@@ -331,6 +338,48 @@ fun MediaLibrarySettingsScreen(
             onDismiss = { showAddSourceChooser = false },
         )
     }
+    // 选中的来源属于页面，列表项滚出视口时菜单也能保留并响应返回。
+    sources.firstOrNull { it.source.id == actionSourceId }?.let { row ->
+        val source = row.source
+        val isLocal = source.id == LOCAL_MEDIA_SOURCE_ID
+        val isCloud = source.providerType == MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD
+        val isConfigurable = source.providerType == MediaLibraryController.PROVIDER_NAVIDROME
+        SourceActionsDialog(
+            sourceName = sourceDisplayName(source),
+            sourceSubtitle = sourceProviderLabel(source),
+            sourceIcon = providerIcon(source),
+            sourceTint = providerTint(source),
+            canSync = if (isLocal) canRequestLocalRefresh else source.enabled && !row.isSyncing,
+            canEdit = isConfigurable || isCloud,
+            canDelete = isConfigurable,
+            editLabel = stringResource(
+                if (isCloud) Res.string.source_action_manage_account else Res.string.source_action_edit,
+            ),
+            editIcon = if (isCloud) Res.drawable.ic_material_person else Res.drawable.ic_material_edit,
+            enabled = source.enabled,
+            onSync = {
+                actionSourceId = null
+                if (isLocal) requestLocalSingleScan()
+                else scope.launch { postScanFeedback(viewModel.scanSource(source.id, fullRescan = true)) }
+            },
+            onEdit = {
+                actionSourceId = null
+                if (isCloud) viewModel.openAccount() else editingSource = source
+            },
+            onDelete = {
+                actionSourceId = null
+                deletingSource = source
+            },
+            onSetEnabled = { enabled ->
+                actionSourceId = null
+                scope.launch { runSourceChange { viewModel.setSourceEnabled(source.id, enabled) } }
+            },
+            onOpen = {
+                actionSourceId = null
+                viewModel.openMediaSource(source.id)
+            },
+            onDismiss = { actionSourceId = null },
+        )
     }
     if (showNavidromeDialog && addActions.any { it.kind == MediaSourceActionKind.Navidrome }) {
         NavidromeSourceDialog(onDismiss = { showNavidromeDialog = false })
@@ -365,21 +414,11 @@ private val MediaLibrarySourceRow.isSyncing: Boolean
 @Composable
 private fun MediaLibrarySourceItem(
     row: MediaLibrarySourceRow,
-    showScan: Boolean,
-    scanEnabled: Boolean,
-    onScan: () -> Unit,
-    onSetEnabled: (Boolean) -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onShowActions: () -> Unit,
     onOpen: () -> Unit,
 ) {
     val source = row.source
     val displayName = sourceDisplayName(source)
-    var showActions by remember { mutableStateOf(false) }
-    val isCloud = source.providerType == MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD
-    val isConfigurable = source.providerType == MediaLibraryController.PROVIDER_NAVIDROME
-    val canEdit = isConfigurable || isCloud
-    val canDelete = isConfigurable
 
     Item(
         icon = { SourceIconTile(icon = providerIcon(source), tint = providerTint(source)) },
@@ -408,7 +447,7 @@ private fun MediaLibrarySourceItem(
             )
             AppIconButton(
                 modifier = Modifier.size(StarTheme.sizes.action),
-                onClick = { showActions = true },
+                onClick = onShowActions,
             ) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_more_vert),
@@ -425,43 +464,6 @@ private fun MediaLibrarySourceItem(
         onClick = onOpen,
     )
 
-    if (showActions) {
-        SourceActionsDialog(
-            sourceName = displayName,
-            sourceSubtitle = sourceProviderLabel(source),
-            sourceIcon = providerIcon(source),
-            sourceTint = providerTint(source),
-            canSync = showScan && scanEnabled && source.enabled && !row.isSyncing,
-            canEdit = canEdit,
-            canDelete = canDelete,
-            editLabel = stringResource(
-                if (isCloud) Res.string.source_action_manage_account else Res.string.source_action_edit,
-            ),
-            editIcon = if (isCloud) Res.drawable.ic_material_person else Res.drawable.ic_material_edit,
-            enabled = source.enabled,
-            onSync = {
-                showActions = false
-                onScan()
-            },
-            onEdit = {
-                showActions = false
-                onEdit()
-            },
-            onDelete = {
-                showActions = false
-                onDelete()
-            },
-            onSetEnabled = { value ->
-                showActions = false
-                onSetEnabled(value)
-            },
-            onOpen = {
-                showActions = false
-                onOpen()
-            },
-            onDismiss = { showActions = false },
-        )
-    }
 }
 
 /** Navidrome 来源的强调色；与云曲库的紫区分开。 / Distinct from the cloud-library violet. */

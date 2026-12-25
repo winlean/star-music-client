@@ -10,7 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zxhhyj.music.data.media.SaeRuntime
 import com.zxhhyj.music.di.starInject
-import com.zxhhyj.music.domain.playback.PlayerManager
+import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.ui.feature.StarLabSettingRows
 import com.zxhhyj.music.ui.feature.StarSettingsLinks
 import com.zxhhyj.music.ui.feature.mediaSourceActions
@@ -53,6 +53,8 @@ import com.zxhhyj.music.ui.screen.singer.SingerScreen
 import com.zxhhyj.music.feature.browse.impl.ArtistDetailViewModel
 import com.zxhhyj.music.ui.screen.singercnt.SingerCntScreen
 import com.zxhhyj.music.ui.screen.downloads.DownloadsScreen
+import com.zxhhyj.music.ui.screen.audio.AudioOutputScreen
+import com.zxhhyj.music.ui.screen.audio.AudioScreen
 import com.zxhhyj.music.ui.screen.stats.StatsScreen
 import com.zxhhyj.music.ui.screen.tagedit.SongTagEditScreen
 import com.zxhhyj.music.ui.screen.theme.ThemeScreen
@@ -87,9 +89,9 @@ internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
         ScreenDestination.Lyric -> LyricConfigScreen()
         ScreenDestination.Misc -> MiscScreen(
             rows = playbackSettingRows(
-                PlayerManager.capabilities.crossfade,
-                PlayerManager.capabilities.spatial,
-                platformExtraPlaybackRows(),
+                supportsCrossfade = false,
+                supportsSpatial = false,
+                extra = platformExtraPlaybackRows(),
             ),
         )
         ScreenDestination.Personalize -> PersonalizeScreen(
@@ -105,6 +107,12 @@ internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
         ScreenDestination.About -> AboutScreen()
         ScreenDestination.Stats -> StatsScreen()
         ScreenDestination.Downloads -> DownloadsScreen()
+        ScreenDestination.Audio -> AudioScreen(
+            onOpenOutputInfo = {
+                shell.coordinator.onSettingsOutput(SettingsOutput.OpenPage(ScreenDestination.AudioOutput))
+            },
+        )
+        ScreenDestination.AudioOutput -> AudioOutputScreen()
     }
 }
 
@@ -210,7 +218,11 @@ private fun SearchRoute(shell: MainNavigationShell, start: SearchScreenTabs) {
     LaunchedEffect(viewModel) {
         viewModel.outputs.collect { shell.coordinator.onSearchOutput(it) }
     }
-    SearchScreen(viewModel = viewModel, start = start)
+    SearchScreen(
+        viewModel = viewModel,
+        start = start,
+        autoFocus = PlatformInfo.platformName == "web",
+    )
 }
 
 /** 媒体库路由；ViewModel 由 nav3 的按条目 store 持有。/ Media-library route; ViewModel owned by nav3's per-entry store. */

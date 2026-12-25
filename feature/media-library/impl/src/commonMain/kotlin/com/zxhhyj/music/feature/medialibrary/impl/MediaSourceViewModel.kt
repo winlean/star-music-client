@@ -58,7 +58,7 @@ class MediaSourceViewModel(
         if (index in songs.indices) playback.play(songs, index)
     }
 
-    suspend fun scan(): ScanResult = repository.scan(sourceId)
+    suspend fun scan(fullRescan: Boolean = false): ScanResult = repository.scan(sourceId, fullRescan)
 
     suspend fun setEnabled(enabled: Boolean) = repository.setEnabled(sourceId, enabled)
 

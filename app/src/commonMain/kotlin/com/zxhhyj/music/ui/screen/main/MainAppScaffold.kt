@@ -3,11 +3,13 @@ package com.zxhhyj.music.ui.screen.main
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -17,6 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.media_lib
 import com.zxhhyj.music.resources.load_failed_title
@@ -26,7 +31,6 @@ import com.zxhhyj.music.ui.feature.StarPrimaryNavigation
 import com.zxhhyj.ui.basic.AppScaffold
 import com.zxhhyj.ui.basic.AppTopBar
 import com.zxhhyj.ui.basic.ErrorContent
-import com.zxhhyj.ui.basic.LoadingContent
 import com.zxhhyj.ui.basic.Text
 import org.jetbrains.compose.resources.stringResource
 import com.zxhhyj.music.ui.navigation.HomeNavigationDestination
@@ -37,11 +41,22 @@ import com.zxhhyj.ui.basic.StarAdaptiveScaffold
 import com.zxhhyj.ui.theme.AppWindowSize
 import com.zxhhyj.ui.theme.StarTheme
 
+/** 外壳的布局断点与导航组件保持一致，横屏时不把挖孔和侧边系统栏算入可用宽度。 */
+@Composable
+internal fun BoxWithConstraintsScope.mainWindowSize(): AppWindowSize {
+    val safe = WindowInsets.safeDrawing
+    val direction = LocalLayoutDirection.current
+    val horizontal = with(LocalDensity.current) {
+        (safe.getLeft(this, direction) + safe.getRight(this, direction)).toDp()
+    }
+    return AppWindowSize((maxWidth - horizontal).coerceAtLeast(0.dp), maxHeight)
+}
+
 @Composable
 internal fun StartupMainScreen(failed: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         MainAppScaffold(
-            windowSize = AppWindowSize(maxWidth, maxHeight),
+            windowSize = mainWindowSize(),
             navigator = null,
             currentScreen = ScreenDestination.Main,
             currentHome = HomeNavigationDestination.MediaLib,
@@ -59,7 +74,8 @@ internal fun StartupMainScreen(failed: Boolean) {
                         modifier = modifier,
                     )
                 } else {
-                    LoadingContent(modifier)
+                    // 设置读取很快，不显示会闪一下的转圈；读取完成后直接进入真实页面。
+                    Box(modifier)
                 }
             }
         }
@@ -95,10 +111,13 @@ internal fun MainAppScaffold(
         selectedId = null,
         onSelect = {},
         modifier = Modifier.fillMaxSize(),
-        windowInsets = WindowInsets(0, 0, 0, 0),
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
         adaptiveContent = false,
         gutter = false,
-        contentModifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        // 底部空间已由 MainBottomNavigation 预留，内层页面和局部菜单无需重复避让。
+        contentModifier = Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
         insetPaddingValues = PaddingValues(bottom = StarTheme.sizes.itemVerticalPadding),
         navigationContent = { layout ->
             if (layout.navigation == StarNavigationMode.Bottom) {

@@ -42,6 +42,20 @@ internal object OhosLocalMedia : LocalUriAccess {
             ),
         )
 
+    /** 云盘上传专用：单选音频文件且不持久化到本地曲库根。 */
+    suspend fun pickSingleAudioForUpload(suffixes: List<String>): BridgeReply? =
+        request(
+            json.encodeToString(
+                PickRequest.serializer(),
+                PickRequest(
+                    kind = KIND_FILES,
+                    suffixes = suffixes,
+                    maxSelect = 1,
+                    skipPersist = true,
+                ),
+            ),
+        )
+
     override suspend fun persist(uris: List<String>): Boolean =
         request(json.encodeToString(UrisRequest.serializer(), UrisRequest(op = OP_PERSIST, uris = uris)))
             ?.status == STATUS_OK
@@ -90,6 +104,8 @@ internal data class PickRequest(
     val op: String = "pick",
     val kind: Int,
     val suffixes: List<String> = emptyList(),
+    val maxSelect: Int? = null,
+    val skipPersist: Boolean = false,
 )
 
 @Serializable

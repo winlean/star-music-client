@@ -1,6 +1,7 @@
 package com.zxhhyj.sae.platform.audio
 
 import com.zxhhyj.sae.platform.SpatialAudioControl
+import kotlin.concurrent.Volatile
 
 /**
  * 立体声空间化效果：M/S 声场展宽 + 交叉馈送，让耳机听感更宽、更有包围感。
@@ -27,14 +28,20 @@ class SpatialEffect : PcmEffect, SpatialAudioControl {
     override val id: String = ID
     override val params: List<EffectParam> = descriptor.params
 
+    @Volatile
     override var enabled: Boolean = false
         set(value) {
             field = value
             if (!value) reset()
         }
 
+    @Volatile
     private var channels: Int = 2
+
+    @Volatile
     private var width: Float = 1.35f
+
+    @Volatile
     private var crossfeed: Float = 0.12f
 
     override fun prepare(context: EffectContext) {
@@ -42,19 +49,22 @@ class SpatialEffect : PcmEffect, SpatialAudioControl {
     }
 
     override fun process(buffer: FloatArray, frames: Int) {
-        if (!enabled || frames <= 0 || channels < 2) return
+        if (!enabled || frames <= 0) return
+        val localChannels = channels
+        if (localChannels < 2) return
         val sideGain = width
-        val direct = 1f - crossfeed
+        val localCrossfeed = crossfeed
+        val direct = 1f - localCrossfeed
         for (frame in 0 until frames) {
-            val base = frame * channels
+            val base = frame * localChannels
             val left = buffer[base]
             val right = buffer[base + 1]
             val mid = (left + right) * 0.5f
             val side = (left - right) * 0.5f * sideGain
             val widenedLeft = mid + side
             val widenedRight = mid - side
-            buffer[base] = widenedLeft * direct + widenedRight * crossfeed
-            buffer[base + 1] = widenedRight * direct + widenedLeft * crossfeed
+            buffer[base] = widenedLeft * direct + widenedRight * localCrossfeed
+            buffer[base + 1] = widenedRight * direct + widenedLeft * localCrossfeed
         }
     }
 

@@ -1,23 +1,27 @@
 package com.zxhhyj.music.ui.screen.play
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -25,11 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
+import com.zxhhyj.music.ui.component.MusicScrollableColumn
 import com.zxhhyj.music.domain.playback.PlayerManager
-import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_play
 import com.zxhhyj.music.resources.open_media_library
@@ -38,6 +43,7 @@ import com.zxhhyj.music.resources.playback_empty_title
 import com.zxhhyj.ui.basic.PanelController
 import com.zxhhyj.ui.basic.PanelState
 import com.zxhhyj.music.ui.media.AlbumMotionBlur
+import com.zxhhyj.music.ui.media.PlaybackFallbackBackdrop
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.starDarkColorScheme
 import com.zxhhyj.ui.basic.AppButton
@@ -51,33 +57,26 @@ internal enum class PlaybackTab { Player, Lyric, Queue }
 @Stable
 class PlaybackPageState internal constructor(initialWide: Boolean) {
 
-    // 用普通列表保存页签栈：只关心当前页签与回到上一级，不需要 Navigation 3 的返回栈。
-    // Plain lists hold the tab stacks: only the current tab and returning one level matter, not a Navigation 3 back stack.
-    private var compactTabs by mutableStateOf(listOf(if (initialWide) PlaybackTab.Lyric else PlaybackTab.Player))
-    private var detailTabs by mutableStateOf(listOf(PlaybackTab.Lyric))
-
-    internal val compactTab: PlaybackTab get() = compactTabs.last()
-    internal val detailTab: PlaybackTab get() = detailTabs.last()
+    // 两种布局独立保留所选页签，返回只改变当前可见的一侧。
+    internal var compactTab by mutableStateOf(if (initialWide) PlaybackTab.Lyric else PlaybackTab.Player)
+        private set
+    internal var detailTab by mutableStateOf(PlaybackTab.Lyric)
+        private set
 
     internal fun select(tab: PlaybackTab) {
-        if (compactTab != tab) {
-            compactTabs = compactTabs.popTo(PlaybackTab.Player).pushTab(tab)
-        }
-        if (tab != PlaybackTab.Player && detailTab != tab) {
-            detailTabs = detailTabs.popTo(PlaybackTab.Lyric).pushTab(tab)
-        }
+        compactTab = tab
+        if (tab != PlaybackTab.Player) detailTab = tab
     }
 
-    internal fun back(): Boolean {
-        if (detailTab != PlaybackTab.Lyric && detailTabs.size > 1) {
-            detailTabs = detailTabs.dropLast(1)
-            return true
+    internal fun back(wide: Boolean): Boolean {
+        if (wide) {
+            if (detailTab == PlaybackTab.Lyric) return false
+            detailTab = PlaybackTab.Lyric
+        } else {
+            if (compactTab == PlaybackTab.Player) return false
+            compactTab = PlaybackTab.Player
         }
-        if (compactTab != PlaybackTab.Player && compactTabs.size > 1) {
-            compactTabs = compactTabs.dropLast(1)
-            return true
-        }
-        return false
+        return true
     }
 
     internal companion object {
@@ -89,27 +88,13 @@ class PlaybackPageState internal constructor(initialWide: Boolean) {
                     it != PlaybackTab.Player && it.name == saved.getOrNull(1)
                 } ?: PlaybackTab.Lyric
                 PlaybackPageState(initialWide = false).apply {
-                    compactTabs = compact.toTabStack(root = PlaybackTab.Player)
-                    detailTabs = detail.toTabStack(root = PlaybackTab.Lyric)
+                    compactTab = compact
+                    detailTab = detail
                 }
             },
         )
     }
 }
-
-/** 把目标页签放到 root 之上；root 自身只保留一层。 / Put the target tab above the root; the root itself stays single. */
-private fun PlaybackTab.toTabStack(root: PlaybackTab): List<PlaybackTab> =
-    if (this == root) listOf(root) else listOf(root, this)
-
-/** 弹出到 root 之上；栈里没有 root 时从空栈重新开始（宽屏初始页签是歌词）。 / Pop down to above the root; restart from empty when the root is absent (wide layouts start on lyrics). */
-private fun List<PlaybackTab>.popTo(root: PlaybackTab): List<PlaybackTab> {
-    val index = indexOfLast { it == root }
-    return if (index < 0) emptyList() else take(index + 1)
-}
-
-/** 追加页签；已经位于栈顶时不重复追加。 / Append a tab; never duplicate it when it is already on top. */
-private fun List<PlaybackTab>.pushTab(tab: PlaybackTab): List<PlaybackTab> =
-    if (lastOrNull() == tab) this else this + tab
 
 /** 初始档位只用于首次创建；窗口变化和历史返回不会重置页签。 / Initial size only seeds state, never resetting tabs on resize or history navigation. */
 @Composable
@@ -117,9 +102,15 @@ fun rememberPlaybackPageState(initialWide: Boolean = false): PlaybackPageState =
     saver = PlaybackPageState.StateSaver,
 ) { PlaybackPageState(initialWide) }
 
+/** 全屏播放页和宽屏底栏会同时留在组合中，只有当前可见的那一侧需要持续更新进度。 */
+@Composable
+internal fun rememberPlaybackProgress(active: Boolean, track: PlaybackSongKey?, index: Int): State<Int> {
+    if (active) return PlayerManager.progress.collectAsState()
+    return remember(track, index) { mutableIntStateOf(PlayerManager.progress.value) }
+}
+
 @Composable
 fun PlayScreen(
-
     panelController: PanelController,
     onOpenLibrary: () -> Unit = {},
     state: PlaybackPageState = rememberPlaybackPageState(),
@@ -127,23 +118,24 @@ fun PlayScreen(
     val song by PlayerManager.currentSong.collectAsState()
     val queue by PlayerManager.playlist.collectAsState()
     val index by PlayerManager.index.collectAsState()
-    val progress by PlayerManager.progress.collectAsState()
     val duration by PlayerManager.duration.collectAsState()
     val paused by PlayerManager.pause.collectAsState()
-    val playback = PlaybackSnapshot(song, queue.orEmpty(), index, progress, duration, paused)
     val active = panelController.panelState == PanelState.EXPANDED
+    val progress = rememberPlaybackProgress(active, song?.playbackKey, index)
+    val playback = PlaybackSnapshot(song, queue.orEmpty(), index, progress, duration, paused)
     val globalColors = StarTheme.colors
     val artworkColors = remember(globalColors) {
         starDarkColorScheme(primary = globalColors.primary).copy(
             onSurface = globalColors.onArtwork,
             onSurfaceVariant = globalColors.onArtworkSecondary,
+            outline = globalColors.onArtwork.copy(alpha = 0.16f),
         )
     }
 
     // 各端共用独立播放层；局部封面主题不改变下层页面或页面历史。
     // Every target shares an independent player layer; its local artwork theme does not change underlying pages or their history.
     StarTheme(colorScheme = artworkColors) {
-        // 背景与封面模糊铺满整个窗口（含状态栏 / 刘海区域），内容再用 systemBarsPadding 让位；
+        // 背景与封面模糊铺满整个窗口（含状态栏 / 刘海区域），内容再用 safeDrawingPadding 让位；
         // 否则播放层会从状态栏下方才开始绘制，状态栏区域透出下层页面的浅色背景。
         // Paint the background and album blur edge-to-edge (including the status bar / cutout area) and
         // inset only the content; otherwise the player starts below the status bar and the light page
@@ -153,13 +145,13 @@ fun PlayScreen(
                 .fillMaxSize()
                 .background(StarTheme.colors.background)
         ) {
-            if (song != null && !SettingsController.EnableLinkUI) {
-                // 折叠时也保持背景在组合中并预加载，展开时直接复用，避免每次展开重新解码/模糊。
-                // Keep the backdrop composed while collapsed so expansion reuses it instead of decoding/blurring again.
+            if (song == null) {
+                PlaybackFallbackBackdrop(modifier = Modifier.fillMaxSize())
+            } else {
+                // 收起动画开始前 active 就会变为 false，暂停动效时保留背景，让它随面板滑出。
+                // The panel becomes inactive before it slides out. Pause the motion and keep the backdrop visible.
                 AlbumMotionBlur(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(if (active) 1f else 0f),
+                    modifier = Modifier.fillMaxSize(),
                     albumUrl = song?.coverUrl,
                     paused = !active,
                 )
@@ -185,17 +177,37 @@ fun PlayScreen(
                     }
                 }
             }
+            // 顶部安全区对应 2in1 的系统标题栏（AceAppBar）拖拽热区；消费该区域的按下与拖动事件，
+            // 防止拖动窗口位置时漏出的事件被外层 SlidingPanel 识别为下拉播放面板。
+            // Consume press/drag events in the top safe-drawing strip so events leaking from the
+            // system title bar (AceAppBar) while moving the window cannot drag the outer SlidingPanel.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.safeDrawing)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                event.changes.forEach { change ->
+                                    if (change.pressed || change.previousPressed) {
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    },
+            )
         }
     }
 }
 
 @Composable
 private fun PlaybackEmptyState(onOpenLibrary: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(StarTheme.spacing.xxl),
+    MusicScrollableColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(StarTheme.spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg, Alignment.CenterVertically),
     ) {

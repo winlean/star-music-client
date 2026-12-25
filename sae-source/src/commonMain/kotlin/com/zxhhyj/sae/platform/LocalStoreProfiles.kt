@@ -8,7 +8,8 @@ import com.zxhhyj.sae.data.media.provider.LocalStoreCapability.*
  * Actual source profiles, shared by platform adapters, lazy factories and local contract tests.
  */
 object LocalStoreProfiles {
-    val android: Set<LocalStoreCapability> = setOf(SYSTEM_LIBRARY, SCAN, READ_TEXT, DELETE, PLAYBACK_URI)
+    val android: Set<LocalStoreCapability> =
+        setOf(SYSTEM_LIBRARY, SCAN, IMPORT_FILES, IMPORT_DIRECTORY, READ_TEXT, DELETE, PLAYBACK_URI)
 
     /** 鸿蒙：本地库只引用用户授权的原文件，不复制，因此没有删除与外部歌词（文件不归应用所有）。 */
     val harmony: Set<LocalStoreCapability> = setOf(NATIVE_FILE_LIBRARY, SCAN, IMPORT_FILES, IMPORT_DIRECTORY, PLAYBACK_URI)

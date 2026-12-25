@@ -1,6 +1,5 @@
 package com.zxhhyj.music.ui.sheet
 
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -9,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.sae.domain.model.playback.PlayMode
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.navigation.MainNavigator
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.domain.playback.PlayerManager
@@ -53,7 +53,7 @@ internal fun SongPanelSheet(
     playerMenuActions: List<PlayerMenuAction>,
 ) {
     val actions = LocalOverlayActions.current
-    LazyColumn {
+    MusicLazyColumn {
         item {
             ItemSpacer()
         }

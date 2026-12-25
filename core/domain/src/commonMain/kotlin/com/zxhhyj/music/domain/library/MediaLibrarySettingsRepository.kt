@@ -36,7 +36,7 @@ interface MediaLibrarySettingsRepository {
 
     val excludeShortSongsEnabled: Boolean
 
-    suspend fun scan(sourceId: String): ScanResult
+    suspend fun scan(sourceId: String, fullRescan: Boolean = false): ScanResult
 
     suspend fun setSourceEnabled(sourceId: String, enabled: Boolean)
 

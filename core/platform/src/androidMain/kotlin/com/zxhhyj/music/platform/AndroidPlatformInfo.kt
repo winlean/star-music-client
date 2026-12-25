@@ -35,6 +35,8 @@ actual object PlatformInfo {
  */
 actual fun defaultMusicServerUrl(): String = "https://music.zxhhyj.com"
 
+actual val usesMacShortcutSymbols: Boolean = false
+
 actual fun openUrl(url: String) {
     runCatching {
         val context = AndroidPlatform.application

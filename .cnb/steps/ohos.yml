@@ -1,3 +1,18 @@
+.step-verify-ohos-boundaries:
+  name: Verify HarmonyOS module boundaries
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    export PATH="$DEVECO_HOME/bin:$NODE_HOME/bin:$JAVA_HOME/bin:$OHOS_SDK_HOME/toolchains:$OHOS_SDK_HOME/native/build-tools/cmake/bin:$PATH"
+    export LD_LIBRARY_PATH="$DEVECO_SDK_HOME/default/hms/toolchains/lib:$OHOS_SDK_HOME/previewer/common/bin:${LD_LIBRARY_PATH:-}"
+    ./gradlew -p app-ohos \
+        verifyArchitectureBoundaries \
+        verifyFeatureBoundaries \
+        verifySaeBoundaries \
+        --no-daemon --console=plain
+    BASH_STEP
+  timeout: 60m
+
 .step-build-ohos-hap:
   name: Build unsigned HarmonyOS HAP
   script: |
@@ -5,13 +20,43 @@
     set -euo pipefail
     export PATH="$DEVECO_HOME/bin:$NODE_HOME/bin:$JAVA_HOME/bin:$OHOS_SDK_HOME/toolchains:$OHOS_SDK_HOME/native/build-tools/cmake/bin:$PATH"
     export LD_LIBRARY_PATH="$DEVECO_SDK_HOME/default/hms/toolchains/lib:$OHOS_SDK_HOME/previewer/common/bin:${LD_LIBRARY_PATH:-}"
+    build_mode="${OHOS_BUILD_MODE:-debug}"
     "$NODE_HOME/bin/node" .cnb/scripts/strip-signing.mjs app-ohos/build-profile.json5
     cd app-ohos
     ohpm install --all
-    hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=debug --no-daemon
+    hvigorw assembleHap --mode module -p product=default -p module=entry@default -p "buildMode=${build_mode}" --no-daemon
     cd ..
+    rm -rf build/harmony
     mkdir -p build/harmony
     find app-ohos -type f -name '*.hap' -exec cp -v {} build/harmony/ \;
     ls -l build/harmony
     BASH_STEP
   timeout: 120m
+
+.step-package-ohos-release:
+  name: Package HarmonyOS release HAP
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    version="${APP_VERSION_NAME:-${RELEASE_VERSION:-${CNB_BRANCH:-}}}"
+    version="${version#client-v}"
+    version="${version#v}"
+    [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]] || {
+        printf 'Unsupported release version: %s\n' "$version" >&2
+        exit 1
+    }
+    mapfile -t haps < <(find build/harmony -maxdepth 1 -type f -name '*.hap' | sort)
+    if [[ "${#haps[@]}" -ne 1 ]]; then
+        printf 'Expected exactly 1 HarmonyOS HAP in build/harmony, found %d\n' "${#haps[@]}" >&2
+        printf '%s\n' "${haps[@]}" >&2
+        exit 1
+    fi
+    out=build/release-ohos
+    rm -rf "$out"
+    mkdir -p "$out"
+    artifact="star-music-client-${version}-ohos-unsigned.hap"
+    cp "${haps[0]}" "$out/$artifact"
+    (cd "$out" && sha256sum "$artifact" > "${artifact}.sha256")
+    ls -lh "$out"
+    BASH_STEP
+  timeout: 30m

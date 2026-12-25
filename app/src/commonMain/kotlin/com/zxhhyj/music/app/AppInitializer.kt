@@ -10,7 +10,6 @@ import com.zxhhyj.music.data.cache.AppCache
 import com.zxhhyj.music.data.local.kv.KeyValueStores
 import com.zxhhyj.music.data.media.installMediaSourceFactories
 import com.zxhhyj.music.data.settings.settingsStore
-import com.zxhhyj.music.data.stats.PlaybackStatsRepository
 import com.zxhhyj.music.domain.playback.PlaybackBackendBinding
 import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.platform.PlatformLog
@@ -54,6 +53,7 @@ object AppInitializer {
             try {
                 StartupPipeline(steps).run(
                     onCompleted = { step ->
+                        PlatformLog.d("Startup", "completed step '${step.name}'")
                         when (step.name) {
                             StartupPipeline.SETTINGS -> _settingsState.value = SettingsStartupState.Ready
                             StartupPipeline.MEDIA_INDEX -> mediaIndexReady.complete(Unit)
@@ -86,15 +86,41 @@ object AppInitializer {
     fun flushKeyValueStoresAsync() {
         scope.launch { KeyValueStores.flushAll() }
     }
+
+    /** 后台触发一次业务库与键值落盘（各端退后台/页面隐藏时用）。 / Flushes pending app data and key-value writes in the background. */
+    fun flushPendingWritesAsync() {
+        if (_settingsState.value != SettingsStartupState.Ready) return
+        scope.launch {
+            try {
+                libraryData.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PlatformLog.e("Storage", "Failed to flush library data", e)
+            }
+        }
+        scope.launch {
+            try {
+                KeyValueStores.flushAll()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PlatformLog.e("Storage", "Failed to flush key-value stores", e)
+            }
+        }
+    }
 }
 
 /** 预载键值库与播放记录。 / Preloads key-value stores and playback records. */
 internal suspend fun preloadKeyValueStores() {
     AppCache.preload()
+    PlatformLog.d("Startup", "preload: app cache done")
     settingsStore.preload()
+    PlatformLog.d("Startup", "preload: settings store done")
     AuthController.preloadStore()
+    PlatformLog.d("Startup", "preload: auth store done")
     KeyValueStores.preloadAll()
-    PlaybackStatsRepository.preload()
+    PlatformLog.d("Startup", "preload: all key-value stores done")
 }
 
 /** 退出前把待写数据落盘（业务库 + 键值）。 / Flushes pending writes before exit (app data + key-value). */

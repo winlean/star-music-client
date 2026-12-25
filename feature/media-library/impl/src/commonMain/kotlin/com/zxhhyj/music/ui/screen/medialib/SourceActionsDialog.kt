@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zxhhyj.music.platform.PlatformBackHandler
+import com.zxhhyj.music.ui.component.MusicScrollableColumn
+import com.zxhhyj.music.ui.component.PageSheet
 import com.zxhhyj.music.ui.dialog.SourceIconTile
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.cancel
@@ -51,11 +50,9 @@ import com.zxhhyj.ui.basic.AppAlertDialog
 import com.zxhhyj.ui.basic.AppCard
 import com.zxhhyj.ui.basic.AppIconButton
 import com.zxhhyj.ui.basic.AppSwitch
-import com.zxhhyj.ui.basic.BottomSheetProperties
 import com.zxhhyj.ui.basic.Button
 import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.SheetHost
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.theme.StarTheme
@@ -91,22 +88,7 @@ fun SourceActionsDialog(
     onDismiss: () -> Unit,
     onOpen: (() -> Unit)? = null,
 ) {
-    PlatformBackHandler(enabled = true, onBack = onDismiss)
-    val currentOnSync by rememberUpdatedState(onSync)
-    val currentOnEdit by rememberUpdatedState(onEdit)
-    val currentOnDelete by rememberUpdatedState(onDelete)
-    val currentOnSetEnabled by rememberUpdatedState(onSetEnabled)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val currentOnOpen by rememberUpdatedState(onOpen)
-
-    SheetHost(
-        item = Unit,
-        itemKey = { "source-actions" },
-        onDismissRequest = { currentOnDismiss() },
-        closeLabel = stringResource(Res.string.close),
-        properties = BottomSheetProperties(skipHalfExpanded = true),
-        sheetLayoutModifier = Modifier.fillMaxWidth(),
-    ) {
+    PageSheet("source-actions", visible = true, onDismiss = onDismiss) {
         SourceActionsSheetContent(
             sourceName = sourceName,
             sourceSubtitle = sourceSubtitle,
@@ -118,12 +100,12 @@ fun SourceActionsDialog(
             editLabel = editLabel,
             editIcon = editIcon,
             enabled = enabled,
-            onSync = { currentOnSync() },
-            onEdit = { currentOnEdit() },
-            onDelete = { currentOnDelete() },
-            onSetEnabled = { currentOnSetEnabled(it) },
-            onOpen = currentOnOpen,
-            onDismiss = { currentOnDismiss() },
+            onSync = onSync,
+            onEdit = onEdit,
+            onDelete = onDelete,
+            onSetEnabled = onSetEnabled,
+            onOpen = onOpen,
+            onDismiss = onDismiss,
         )
     }
 }
@@ -147,8 +129,8 @@ private fun SourceActionsSheetContent(
     onOpen: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+    MusicScrollableColumn(
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().padding(top = StarTheme.spacing.sm),

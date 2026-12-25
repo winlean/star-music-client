@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.screen.more
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.ui.navigation.ScreenDestination
 import com.zxhhyj.music.resources.more
@@ -40,7 +40,7 @@ internal fun MoreScreen(
             })
         },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = insets,
         ) {

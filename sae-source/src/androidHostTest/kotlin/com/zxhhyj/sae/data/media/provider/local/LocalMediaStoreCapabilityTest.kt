@@ -96,7 +96,7 @@ class LocalMediaStoreCapabilityTest {
     @Test
     fun actualProfilesMatchDescriptorAndRemainLazy() {
         val profiles = listOf(
-            LocalStoreProfiles.android to listOf("local.scan"),
+            LocalStoreProfiles.android to listOf("local.scan", "local.files", "local.directory"),
             LocalStoreProfiles.harmony to listOf("local.scan", "local.files", "local.directory"),
         )
         for ((profile, actions) in profiles) {

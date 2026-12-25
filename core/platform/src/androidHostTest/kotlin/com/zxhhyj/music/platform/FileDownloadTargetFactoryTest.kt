@@ -87,4 +87,20 @@ class FileDownloadTargetFactoryTest {
         assertTrue(File(target.location).exists())
         assertEquals(listOf(finalName), root.list()?.toList())
     }
+
+    @Test
+    fun `suggestedExportFileName keeps extension and sanitizes separators`() {
+        assertEquals(
+            "干物女(WeiWei).mp3",
+            suggestedExportFileName("干物女(WeiWei)", "/data/storage/el2/base/files/downloads-v1/abc.MP3"),
+        )
+        assertEquals(
+            "a_b_c.flac",
+            suggestedExportFileName("a/b:c", "/tmp/track.flac"),
+        )
+        assertEquals(
+            "audio.wav",
+            suggestedExportFileName("   ", "/tmp/track.wav"),
+        )
+    }
 }

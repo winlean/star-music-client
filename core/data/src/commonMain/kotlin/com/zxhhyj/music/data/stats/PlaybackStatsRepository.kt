@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 播放记录仓库：内存里保留最近 [MAX_RECORDS] 条供 UI 同步读取，落盘走 Storm 的 `playback_record` 表。
@@ -24,17 +26,25 @@ object PlaybackStatsRepository {
 
     private val store = StormPlaybackStatsStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val loadMutex = Mutex()
+    private var loaded = false
 
     /** 最近记录，最新的在前；Compose 可直接观察。 / Recent records, newest first; observable by Compose. */
     var records: List<PlaybackRecord> by mutableStateOf(emptyList())
         private set
 
-    /** 启动时从当前 Storm 表加载历史。 */
-    suspend fun preload() {
-        runCatching {
-            records = store.load()
-        }.onFailure { e ->
-            PlatformLog.e("PlaybackStats", "preload failed", e)
+    /** 进入统计页时延迟加载；启动不再同步读取大量历史封面。 */
+    suspend fun ensureLoaded() {
+        if (loaded) return
+        loadMutex.withLock {
+            if (loaded) return
+            runCatching {
+                val pending = records
+                records = (pending + store.load()).distinct().take(MAX_RECORDS)
+                loaded = true
+            }.onFailure { e ->
+                PlatformLog.e("PlaybackStats", "preload failed", e)
+            }
         }
     }
 

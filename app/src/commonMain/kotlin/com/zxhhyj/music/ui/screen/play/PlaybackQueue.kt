@@ -1,5 +1,8 @@
 package com.zxhhyj.music.ui.screen.play
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,9 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
@@ -28,27 +31,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.clear
 import com.zxhhyj.music.resources.ic_material_remove
+import com.zxhhyj.music.resources.img_nothing_cover_translucent
 import com.zxhhyj.music.resources.play
 import com.zxhhyj.music.resources.playback_queue
 import com.zxhhyj.music.resources.playback_queue_empty
 import com.zxhhyj.music.resources.playback_queue_position
 import com.zxhhyj.music.resources.remove_from_queue
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.basic.AppDivider
 import com.zxhhyj.ui.basic.AppIconButton
 import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -59,11 +65,16 @@ internal fun PlaybackQueue(modifier: Modifier, playback: PlaybackSnapshot, activ
     val queue = playback.queue
     Column(modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = StarTheme.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs),
+            ) {
                 Text(
                     text = stringResource(Res.string.playback_queue),
                     color = colors.onSurface,
@@ -88,7 +99,11 @@ internal fun PlaybackQueue(modifier: Modifier, playback: PlaybackSnapshot, activ
                 Text(stringResource(Res.string.clear), style = StarTheme.typography.label)
             }
         }
-        AppDivider(color = colors.outline, modifier = Modifier.fillMaxWidth())
+        AppDivider(
+            color = colors.outline,
+            thickness = 0.5.dp,
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (queue.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
@@ -100,11 +115,11 @@ internal fun PlaybackQueue(modifier: Modifier, playback: PlaybackSnapshot, activ
                 )
             }
         } else {
-            var queueItemHeightPx by remember { mutableStateOf(0) }
-            LazyColumn(
+            MusicLazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
                 contentPadding = PaddingValues(vertical = StarTheme.spacing.sm),
+                scrollbarInsets = PaddingValues(),
                 verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs),
             ) {
                 itemsIndexed(
@@ -117,7 +132,11 @@ internal fun PlaybackQueue(modifier: Modifier, playback: PlaybackSnapshot, activ
                         enabled = active,
                         onPlay = { PlayerManager.play(queue, itemIndex) },
                         onRemove = { PlayerManager.removeQueueOccurrence(itemIndex, song) },
-                        modifier = Modifier.onSizeChanged { queueItemHeightPx = it.height },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            fadeOutSpec = tween(180),
+                            placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                        ),
                     )
                 }
             }
@@ -127,10 +146,12 @@ internal fun PlaybackQueue(modifier: Modifier, playback: PlaybackSnapshot, activ
             var positionedIndex by remember { mutableStateOf<Int?>(null) }
             LaunchedEffect(queue.size, playback.index) {
                 if (playback.index !in queue.indices) return@LaunchedEffect
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= queue.size }
-                val itemHeight = snapshotFlow { queueItemHeightPx }.first { it > 0 }
-                val viewportHeight = listState.layoutInfo.viewportSize.height
-                val centerOffset = -((viewportHeight - itemHeight) / 2)
+                val layout = snapshotFlow { listState.layoutInfo }.first {
+                    it.totalItemsCount == queue.size && it.visibleItemsInfo.isNotEmpty()
+                }
+                val row = layout.visibleItemsInfo.firstOrNull { it.index == playback.index }
+                    ?: layout.visibleItemsInfo.first()
+                val centerOffset = (row.size - layout.viewportSize.height) / 2
                 val previous = positionedIndex
                 when {
                     previous == null -> listState.scrollToItem(playback.index, centerOffset)
@@ -157,19 +178,29 @@ internal fun PlaybackQueueItem(
     // 与原项目一致：播放层是深色沉浸背景，当前歌曲用白色 20% 遮罩标出，而不是主色染色。
     // Matches the original app: on the dark immersive player the current song uses a 20% white overlay, not an accent tint.
     val selectedBackground = colors.onArtwork.copy(alpha = 0.2f)
+    val rowBackground by animateColorAsState(
+        targetValue = if (selected) selectedBackground else Color.Transparent,
+        animationSpec = tween(240),
+        label = "playback_queue_row_bg",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(modifier)
-            .clip(StarTheme.shapes.card)
-            .background(if (selected) selectedBackground else Color.Transparent)
+            // 保留按压和选中态的圆角，避免滚动时为每行生成连续曲率裁剪路径。
+            .clip(RoundedCornerShape(StarTheme.shapes.cornerRadius))
+            .background(rowBackground)
             .semantics { this.selected = selected }
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = playLabel, onClick = onPlay)
             .padding(horizontal = StarTheme.spacing.md, vertical = StarTheme.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppAsyncImage(modifier = Modifier.size(StarTheme.sizes.detailBadge), data = song.coverUrl)
+        AppAsyncImage(
+            modifier = Modifier.size(StarTheme.sizes.detailBadge),
+            data = song.coverUrl,
+            placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs),

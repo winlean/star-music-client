@@ -14,7 +14,7 @@ import kotlin.js.ExperimentalWasmJsInterop
 import org.jetbrains.compose.resources.getFontResourceBytes
 import org.jetbrains.compose.resources.getSystemResourceEnvironment
 
-/** 浏览器端平台信息。版本号交由构建注入时再补，这里先给占位值。 */
+/** 浏览器端平台信息；版本号来自构建生成的 BuildInfo.kt。 */
 actual object PlatformInfo {
     actual val versionName: String = APP_BUILD_VERSION_NAME
     actual val versionCode: Long = APP_BUILD_VERSION_CODE.toLong()
@@ -25,10 +25,13 @@ actual object PlatformInfo {
 /** 浏览器没有可枚举的外部存储根目录。 */
 actual val platformExternalStoragePath: String = ""
 
-/** 封面缓存走 IndexedDB，没有文件路径。 */
+/** 浏览器端无本地封面落盘目录，返回空串。 */
 actual val coverFilesDirPath: String = ""
 
 actual fun defaultMusicServerUrl(): String = "https://music.zxhhyj.com"
+
+actual val usesMacShortcutSymbols: Boolean
+    get() = jsIsMacPlatform()
 
 /** 启动前预加载的 Web 字体；预加载完成前为 null。 / Web font preloaded before composition; null until ready. */
 private var preloadedAppFontFamily: FontFamily? = null
@@ -107,3 +110,6 @@ private external fun jsToday(): kotlin.js.JsAny
 
 @JsFun("(arr, i) => arr[i]")
 private external fun jsPart(arr: kotlin.js.JsAny, i: Int): Int
+
+@JsFun("() => { const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''; return /mac/i.test(p) && !/iphone|ipad|ipod/i.test(navigator.userAgent || ''); }")
+private external fun jsIsMacPlatform(): Boolean

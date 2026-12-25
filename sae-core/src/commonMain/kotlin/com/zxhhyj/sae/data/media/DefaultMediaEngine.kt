@@ -22,6 +22,8 @@ import com.zxhhyj.sae.domain.model.media.SourceScanResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.FlowCollector
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -73,7 +76,9 @@ class DefaultMediaEngine(
     private var nextScanRevision = 0L
 
     override suspend fun initialize() = sourceChanges.withLock {
+        logger.d("MediaEngine", "initialize: start")
         index.initialize()
+        logger.d("MediaEngine", "initialize: index ready")
         val current = committed.value.sources
         // 引擎不假定任何来源必然存在：默认来源只补齐缺失项，顺序保持在最前（兼容旧的本地优先）。
         val missingDefaults = defaultSources().filterNot { default -> current.any { it.id == default.id } }
@@ -83,6 +88,7 @@ class DefaultMediaEngine(
             current
         }
         // 所有来源都加载索引；是否参与聚合由目录按 enabled 过滤。
+        logger.d("MediaEngine", "initialize: loading sources ${sources.size}")
         val items = sources.associate { source ->
             val stored = index.listItems(source.id)
             val valid = stored.filter(legacyItemFilter)
@@ -91,6 +97,7 @@ class DefaultMediaEngine(
             }
             source.id to valid
         }
+        logger.d("MediaEngine", "initialize: sources loaded")
         committed.value = IndexedMediaSnapshot(sources, items)
     }
 
@@ -147,10 +154,10 @@ class DefaultMediaEngine(
         sourceStore.save(updated)
     }
 
-    override suspend fun scan(sourceId: String): ScanResult =
-        withSourceScan(sourceId) { scanReserved(sourceId) }
+    override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult =
+        withSourceScan(sourceId) { scanReserved(sourceId, fullRescan) }
 
-    override suspend fun scanAll(): BatchScanReport {
+    override suspend fun scanAll(fullRescan: Boolean): BatchScanReport {
         currentCoroutineContext().ensureActive()
         val configured = committed.value.sources
         val pending = reserveScans(configured.filter { it.enabled }.map { it.id }.toSet()).toMutableSet()
@@ -162,7 +169,7 @@ class DefaultMediaEngine(
                         !source.enabled -> ScanResult.Rejected(ScanRejection.SOURCE_DISABLED)
                         source.id !in pending -> ScanResult.Busy
                         else -> {
-                            val result = scanReserved(source.id)
+                            val result = scanReserved(source.id, fullRescan)
                             pending.remove(source.id)
                             scanningSources.update { it - source.id }
                             result
@@ -294,9 +301,11 @@ class DefaultMediaEngine(
         val revision: Long,
         val previousState: MediaSourceState?,
         val syncingState: MediaSourceState,
+        val previousItems: Map<String, MediaItem>,
+        val fullRescan: Boolean,
     )
 
-    private suspend fun scanReserved(sourceId: String): ScanResult {
+    private suspend fun scanReserved(sourceId: String, fullRescan: Boolean = false): ScanResult {
         val scan = sourceChanges.withLock {
             currentCoroutineContext().ensureActive()
             val source = committed.value.sources.firstOrNull { it.id == sourceId }
@@ -305,13 +314,18 @@ class DefaultMediaEngine(
             val provider = providers.provider(source.providerType)?.takeIf { MediaCapability.BROWSE in it.capabilities }
                 ?: return ScanResult.Rejected(ScanRejection.PROVIDER_UNAVAILABLE)
             val previousState = _states.value[sourceId]
+            val previousItems = if (fullRescan) {
+                emptyMap()
+            } else {
+                committed.value.items[sourceId].orEmpty().associateBy { it.ref.itemKey }
+            }
             val syncingState = MediaSourceState(
                 sourceId = sourceId,
                 status = STATUS_SYNCING,
                 lastSyncAtEpochMs = previousState?.lastSyncAtEpochMs ?: 0L,
             )
             setState(syncingState)
-            ActiveScan(source, provider, scanRevision(sourceId), previousState, syncingState)
+            ActiveScan(source, provider, scanRevision(sourceId), previousState, syncingState, previousItems, fullRescan)
         }
         try {
             val collected = linkedMapOf<String, MediaItem>()
@@ -345,7 +359,17 @@ class DefaultMediaEngine(
 
     private suspend fun collectScan(scan: ActiveScan, output: MutableMap<String, MediaItem>): ProviderError? =
         try {
-            when (val result = collect(scan.source, scan.provider, null, output, mutableSetOf())) {
+            when (
+                val result = collect(
+                    source = scan.source,
+                    provider = scan.provider,
+                    parentKey = null,
+                    output = output,
+                    visited = mutableSetOf(),
+                    previousItems = scan.previousItems,
+                    fullRescan = scan.fullRescan,
+                )
+            ) {
                 is ProviderResult.Failure -> {
                     (result.error.cause as? CancellationException)?.let { throw it }
                     result.error
@@ -403,17 +427,104 @@ class DefaultMediaEngine(
         parentKey: String?,
         output: MutableMap<String, MediaItem>,
         visited: MutableSet<String?>,
+        previousItems: Map<String, MediaItem>,
+        fullRescan: Boolean,
     ): ProviderResult<Unit> {
         if (!visited.add(parentKey)) return ProviderResult.Success(Unit)
 
+        // 先串行拉取根目录（本地/云端等无目录源零并发开销）。
+        val rootFolders = when (
+            val root = browseFolder(source, provider, parentKey, previousItems, fullRescan)
+        ) {
+            is ProviderResult.Failure -> return root
+            is ProviderResult.Success -> {
+                for (item in root.value.audioItems) output[item.ref.itemKey] = item
+                root.value.folderKeys.filter { visited.add(it) }
+            }
+        }
+        if (rootFolders.isEmpty()) return ProviderResult.Success(Unit)
+
+        // 存在子目录时（如 Navidrome 艺人/专辑树）使用受限并发 BFS 抓取。
+        val channel = Channel<String>(Channel.UNLIMITED)
+        val stateLock = Mutex()
+        var inFlight = rootFolders.size
+        var firstFailure: ProviderError? = null
+        rootFolders.forEach { channel.trySend(it) }
+
+        coroutineScope {
+            val workerCount = FOLDER_BROWSE_PARALLELISM
+            repeat(workerCount) {
+                launch {
+                    for (folderKey in channel) {
+                        currentCoroutineContext().ensureActive()
+                        val aborted = stateLock.withLock { firstFailure != null }
+                        if (aborted) break
+                        val result = browseFolder(
+                            source = source,
+                            provider = provider,
+                            parentKey = folderKey,
+                            previousItems = previousItems,
+                            fullRescan = fullRescan,
+                            isAborted = { stateLock.withLock { firstFailure != null } },
+                        )
+                        stateLock.withLock {
+                            when (result) {
+                                is ProviderResult.Failure -> {
+                                    if (firstFailure == null) firstFailure = result.error
+                                    inFlight--
+                                    channel.close()
+                                }
+                                is ProviderResult.Success -> {
+                                    if (firstFailure == null) {
+                                        for (item in result.value.audioItems) {
+                                            output[item.ref.itemKey] = item
+                                        }
+                                        for (childKey in result.value.folderKeys) {
+                                            if (visited.add(childKey)) {
+                                                inFlight++
+                                                channel.trySend(childKey)
+                                            }
+                                        }
+                                    }
+                                    inFlight--
+                                    if (inFlight == 0 || firstFailure != null) {
+                                        channel.close()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return firstFailure?.let { ProviderResult.Failure(it) } ?: ProviderResult.Success(Unit)
+    }
+
+    private data class FolderBrowseResult(
+        val audioItems: List<MediaItem>,
+        val folderKeys: List<String>,
+    )
+
+    private suspend fun browseFolder(
+        source: MediaSource,
+        provider: MediaSourceProvider,
+        parentKey: String?,
+        previousItems: Map<String, MediaItem>,
+        fullRescan: Boolean,
+        isAborted: suspend () -> Boolean = { false },
+    ): ProviderResult<FolderBrowseResult> {
+        val audioItems = mutableListOf<MediaItem>()
+        val folderKeys = mutableListOf<String>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null
         do {
             currentCoroutineContext().ensureActive()
+            if (isAborted()) return ProviderResult.Success(FolderBrowseResult(emptyList(), emptyList()))
             if (cursor != null && !cursors.add(cursor)) {
                 return ProviderResult.Failure(ProviderError(ProviderErrorCode.IO, "Media provider repeated a page cursor"))
             }
-            when (val pageResult = provider.browse(source, parentKey, cursor)) {
+            when (val pageResult = provider.browse(source, parentKey, cursor, previousItems, fullRescan)) {
                 is ProviderResult.Failure -> return pageResult
                 is ProviderResult.Success -> {
                     for (item in pageResult.value.items) {
@@ -422,22 +533,8 @@ class DefaultMediaEngine(
                             return ProviderResult.Failure(ProviderError(ProviderErrorCode.IO, "Media provider returned an item for another source"))
                         }
                         when (item.kind) {
-                            MediaItemKind.AUDIO -> output[item.ref.itemKey] = item
-                            MediaItemKind.FOLDER -> {
-                                when (
-                                    val childResult = collect(
-                                        source = source,
-                                        provider = provider,
-                                        parentKey = item.ref.itemKey,
-                                        output = output,
-                                        visited = visited,
-                                    )
-                                ) {
-                                    is ProviderResult.Failure -> return childResult
-                                    is ProviderResult.Success -> Unit
-                                }
-                            }
-
+                            MediaItemKind.AUDIO -> audioItems += item
+                            MediaItemKind.FOLDER -> folderKeys += item.ref.itemKey
                             MediaItemKind.OTHER -> Unit
                         }
                     }
@@ -445,8 +542,7 @@ class DefaultMediaEngine(
                 }
             }
         } while (cursor != null)
-
-        return ProviderResult.Success(Unit)
+        return ProviderResult.Success(FolderBrowseResult(audioItems, folderKeys))
     }
 
     override suspend fun resolvePlayback(ref: MediaItemRef): ProviderResult<PlaybackSource> {
@@ -537,6 +633,7 @@ class DefaultMediaEngine(
         const val STATUS_SYNCING: String = "SYNCING"
         const val STATUS_READY: String = "READY"
         const val STATUS_ERROR: String = "ERROR"
+        private const val FOLDER_BROWSE_PARALLELISM: Int = 6
     }
 }
 

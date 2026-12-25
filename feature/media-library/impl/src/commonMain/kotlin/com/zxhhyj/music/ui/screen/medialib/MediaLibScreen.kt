@@ -1,20 +1,21 @@
 package com.zxhhyj.music.ui.screen.medialib
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.model.UiState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
@@ -34,6 +34,7 @@ import com.zxhhyj.music.resources.delete
 import com.zxhhyj.music.resources.ic_material_album
 import com.zxhhyj.music.resources.ic_material_delete
 import com.zxhhyj.music.resources.ic_material_hide_source
+import com.zxhhyj.music.resources.ic_material_keyboard_arrow_right
 import com.zxhhyj.music.resources.ic_material_library_music
 import com.zxhhyj.music.resources.ic_material_mic
 import com.zxhhyj.music.resources.ic_material_more_vert
@@ -57,11 +58,9 @@ import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import com.zxhhyj.ui.basic.AppButton
 import com.zxhhyj.ui.basic.AppIconButton
 import com.zxhhyj.ui.basic.AppScaffold
-import com.zxhhyj.ui.basic.AppVerticalScrollBar
 import com.zxhhyj.ui.basic.AppTopBar
 import com.zxhhyj.ui.basic.RoundColumn
 import com.zxhhyj.ui.basic.StarTopBarScrollBehavior
-import com.zxhhyj.ui.basic.item.ItemArrowRight
 import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.basic.roundColumn
 import kotlinx.coroutines.launch
@@ -84,7 +83,10 @@ fun MediaLibScreen(
             topBar = { AppTopBar(title = { Text(stringResource(Res.string.media_lib)) }) },
         ) { insets ->
             Box(Modifier.fillMaxSize().padding(insets)) {
-                LibraryReadStatus(state, viewModel::retryLoad)
+                if (state is UiState.Error) {
+                    LibraryReadStatus(state, viewModel::retryLoad)
+                }
+                // Loading/Idle：保持空白的页面壳，避免加载完成前闪一下转圈。
             }
         }
         return
@@ -160,82 +162,82 @@ fun MediaLibScreen(
             }
         },
     ) { insets ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(
-                    top = insets.calculateTopPadding(),
-                    bottom = insets.calculateBottomPadding(),
-                ),
-            ) {
-                item(key = "categories") {
-                    RoundColumn {
-                        ItemArrowRight(
-                            icon = { Icon(vectorResource(Res.drawable.ic_material_album), null) },
-                            text = { Text(stringResource(Res.string.album)) },
-                            subText = {},
-                        ) { viewModel.openAlbums() }
-                        ItemDivider()
-                        ItemArrowRight(
-                            icon = { Icon(vectorResource(Res.drawable.ic_material_mic), null) },
-                            text = { Text(stringResource(Res.string.singer)) },
-                            subText = {},
-                        ) { viewModel.openSingers() }
-                        ItemDivider()
-                        ItemArrowRight(
-                            icon = { Icon(vectorResource(Res.drawable.ic_material_playlist_play), null) },
-                            text = { Text(stringResource(Res.string.play_list)) },
-                            subText = {},
-                        ) { viewModel.openPlaylists() }
-                    }
+        MusicLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(
+                top = insets.calculateTopPadding(),
+                bottom = insets.calculateBottomPadding(),
+            ),
+        ) {
+            item(key = "categories") {
+                RoundColumn {
+                    MediaLibraryCategoryRow(
+                        icon = {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_material_album),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = StarTheme.colors.primary,
+                            )
+                        },
+                        title = stringResource(Res.string.album),
+                    ) { viewModel.openAlbums() }
+                    ItemDivider()
+                    MediaLibraryCategoryRow(
+                        icon = {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_material_mic),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = StarTheme.colors.primary,
+                            )
+                        },
+                        title = stringResource(Res.string.singer),
+                    ) { viewModel.openSingers() }
+                    ItemDivider()
+                    MediaLibraryCategoryRow(
+                        icon = {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_material_playlist_play),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = StarTheme.colors.primary,
+                            )
+                        },
+                        title = stringResource(Res.string.play_list),
+                    ) { viewModel.openPlaylists() }
                 }
-                // 分类卡与歌曲卡是两组内容，间距用组间距而不是行内间距，否则两张卡看起来像贴在一起。
-                // Categories and songs are separate groups; use the section gap, not the in-row padding.
-                item(key = "category-spacing") {
-                    Spacer(Modifier.height(StarTheme.spacing.md))
-                }
-                if (songs.isEmpty()) {
-                    item(key = "empty") { LibraryEmptyState { viewModel.openLibrarySettings() } }
-                } else {
-                    roundColumn {
-                        items(
-                            count = songs.size,
-                            key = { index ->
-                                val song = songs[index]
-                                "song:${song.sourceId ?: LOCAL_MEDIA_SOURCE_ID}\u0000${song.data}"
-                            },
-                            contentType = { "song" },
-                        ) { index ->
+            }
+            // 分类卡与歌曲卡是两组内容，间距用组间距而不是行内间距，否则两张卡看起来像贴在一起。
+            // Categories and songs are separate groups; use the section gap, not the in-row padding.
+            item(key = "category-spacing") {
+                Spacer(Modifier.height(StarTheme.spacing.md))
+            }
+            if (songs.isEmpty()) {
+                item(key = "empty") { LibraryEmptyState { viewModel.openLibrarySettings() } }
+            } else {
+                roundColumn {
+                    items(
+                        count = songs.size,
+                        key = { index ->
                             val song = songs[index]
-                            SongItem(
-                                songBean = song,
-                                selected = viewModel.isSelected(song),
-                                selectionMode = selectionActive,
-                                onLongClick = { viewModel.songLongClick(index) },
-                            ) {
-                                viewModel.songClick(index)
-                            }
+                            "song:${song.sourceId ?: LOCAL_MEDIA_SOURCE_ID}\u0000${song.data}"
+                        },
+                        contentType = { "song" },
+                    ) { index ->
+                        val song = songs[index]
+                        SongItem(
+                            songBean = song,
+                            selected = viewModel.isSelected(song),
+                            selectionMode = selectionActive,
+                            onLongClick = { viewModel.songLongClick(index) },
+                        ) {
+                            viewModel.songClick(index)
                         }
                     }
                 }
             }
-            AppVerticalScrollBar(
-                listState = listState,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    // 列表保持展开时的内边距，滚动轨道跟随其后。
-                    // The list keeps its expanded padding; the track starts at the actual bottom of the bar.
-                    .padding(
-                        top = with(LocalDensity.current) {
-                            val bar = scrollBehavior.state
-                            (insets.calculateTopPadding() - (bar.expandedHeight - bar.currentHeight).toDp())
-                                .coerceAtLeast(0.dp)
-                        },
-                        bottom = insets.calculateBottomPadding(),
-                    ),
-            )
         }
     }
 }
@@ -264,5 +266,37 @@ private fun LibraryEmptyState(onManageLibrary: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         AppButton(onClick = onManageLibrary, text = { Text(stringResource(Res.string.media_library_settings)) })
+    }
+}
+
+/** 媒体库顶部固定分类入口：明确 45dp 行高，避免 22sp 箭头文本在 Web 字体下撑高。 */
+@Composable
+private fun MediaLibraryCategoryRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(45.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = StarTheme.spacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Spacer(modifier = Modifier.width(StarTheme.sizes.itemVerticalPadding))
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            color = StarTheme.colors.onSurface,
+            style = StarTheme.typography.body,
+        )
+        Icon(
+            imageVector = vectorResource(Res.drawable.ic_material_keyboard_arrow_right),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = StarTheme.colors.onSurfaceVariant,
+        )
     }
 }

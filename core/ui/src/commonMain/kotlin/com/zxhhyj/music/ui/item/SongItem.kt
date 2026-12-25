@@ -14,8 +14,9 @@ import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.theme.LocalContentColor
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +71,6 @@ private fun SongItemBase(
             )
     ) {
         val remote = songBean.sourceId != null && songBean.sourceId != LOCAL_MEDIA_SOURCE_ID
-        val downloadState = if (remote) {
-            LocalDownloadStates.current[downloadKey(songBean)] ?: DownloadState.NotCached
-        } else {
-            null
-        }
         Item(
             icon = {
                 AppAsyncImage(
@@ -103,9 +99,7 @@ private fun SongItemBase(
                         SoundQualityIcon(song = songBean)
                     }
                     SourceMetadataTag(songBean)
-                    if (downloadState != null) {
-                        DownloadMetadataTag(downloadState)
-                    }
+                    if (remote) DownloadMetadataTag(songBean)
                     Text(
                         text = songBean.artistName ?: stringResource(Res.string.unknown),
                         modifier = Modifier.weight(1f, fill = false),
@@ -203,12 +197,17 @@ private fun SourceMetadataTag(song: SongBean) {
 }
 
 @Composable
-private fun DownloadMetadataTag(state: DownloadState) {
-    val (label, tint) = when (state) {
+private fun DownloadMetadataTag(song: SongBean) {
+    val downloads = LocalDownloadStates.current
+    val state by remember(downloads, song.sourceId, song.data) {
+        val key = downloadKey(song)
+        derivedStateOf { downloads.value[key] ?: DownloadState.NotCached }
+    }
+    val (label, tint) = when (val current = state) {
         DownloadState.Cached -> stringResource(Res.string.song_tag_downloaded) to Color(0xFF22A06B)
         DownloadState.NotCached -> stringResource(Res.string.song_tag_not_downloaded) to StarTheme.colors.onSurfaceVariant
         is DownloadState.Downloading -> {
-            val text = state.fraction?.let { fraction ->
+            val text = current.fraction?.let { fraction ->
                 "${stringResource(Res.string.song_tag_downloading)} ${(fraction.coerceIn(0f, 1f) * 100).toInt()}%"
             } ?: stringResource(Res.string.song_tag_downloading)
             text to StarTheme.colors.primary

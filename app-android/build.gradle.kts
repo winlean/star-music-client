@@ -25,15 +25,20 @@ android {
         }
     }
 
-    val releaseKeystore = providers.gradleProperty("releaseKeystoreFile").orNull
+    val releaseKeystore = (providers.gradleProperty("releaseKeystoreFile").orNull
+        ?: providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_FILE").orNull)
+        ?.takeIf { it.isNotBlank() }
         ?.let { rootProject.file(it) }
         ?.takeIf { it.isFile }
-    val releaseStorePassword = providers.gradleProperty("releaseStorePassword").orNull
-        ?: providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
-    val releaseKeyAlias = providers.gradleProperty("releaseKeyAlias").orNull
-        ?: providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
-    val releaseKeyPassword = providers.gradleProperty("releaseKeyPassword").orNull
-        ?: providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
+    val releaseStorePassword = (providers.gradleProperty("releaseStorePassword").orNull
+        ?: providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull)
+        ?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = (providers.gradleProperty("releaseKeyAlias").orNull
+        ?: providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull)
+        ?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = (providers.gradleProperty("releaseKeyPassword").orNull
+        ?: providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull)
+        ?.takeIf { it.isNotBlank() }
     val hasReleaseSigning = releaseKeystore != null &&
         releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
@@ -98,6 +103,7 @@ dependencies {
     implementation(project(":app"))
     implementation(project(":sae-core"))
     implementation(project(":sae-sink-android"))
+    implementation(libs.kotlinx.io)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.media)

@@ -18,6 +18,7 @@ import com.zxhhyj.music.domain.library.MediaSearchResults
 import com.zxhhyj.music.domain.model.media.toSongBean
 import com.zxhhyj.music.domain.model.song.storageKey
 import com.zxhhyj.music.domain.library.SearchRepository
+import com.zxhhyj.music.feature.search.impl.SearchHistoryRepository
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.music.domain.library.MediaLibrarySettingsRepository
@@ -56,7 +57,8 @@ private class ControllerMediaSourceRepository : MediaSourceRepository {
     override fun source(sourceId: String) = MediaLibraryController.currentCatalog.source(sourceId)
     override fun songs(sourceId: String): List<SongBean> = MediaLibraryController.currentCatalog.sourceSongs(sourceId)
 
-    override suspend fun scan(sourceId: String): ScanResult = MediaLibraryController.scan(sourceId)
+    override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult =
+        MediaLibraryController.scan(sourceId, fullRescan)
     override suspend fun setEnabled(sourceId: String, enabled: Boolean) =
         MediaLibraryController.setSourceEnabled(sourceId, enabled)
     override suspend fun removeSource(sourceId: String) = MediaLibraryController.removeSource(sourceId)
@@ -165,6 +167,14 @@ private class ControllerSearchRepository : SearchRepository {
     override fun retryLoad() = MediaLibraryController.retryLoad()
 }
 
+private class ControllerSearchHistoryRepository : SearchHistoryRepository {
+    override fun load(): List<String> = SettingsController.SearchHistory
+
+    override fun save(queries: List<String>) {
+        SettingsController.SearchHistory = queries
+    }
+}
+
 private class PlayerManagerPlaybackRepository : MediaPlaybackRepository {
     override fun play(songs: List<SongBean>, index: Int) = PlayerManager.play(songs, index)
 }
@@ -191,7 +201,8 @@ private class ControllerMediaLibrarySettingsRepository : MediaLibrarySettingsRep
     override val importingLocal get() = localMediaImportBusy
     override val excludeShortSongsEnabled get() = SettingsController.EnableExcludeSongsUnderOneMinute
 
-    override suspend fun scan(sourceId: String): ScanResult = MediaLibraryController.scan(sourceId)
+    override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult =
+        MediaLibraryController.scan(sourceId, fullRescan)
     override suspend fun setSourceEnabled(sourceId: String, enabled: Boolean) =
         MediaLibrarySettingsController.setSourceEnabled(sourceId, enabled)
     override suspend fun removeSource(sourceId: String) = MediaLibraryController.removeSource(sourceId)
@@ -212,6 +223,7 @@ internal val libraryModule: Module = module {
     single<ArtistCatalogRepository> { ControllerArtistCatalogRepository() }
     single<MediaLibrarySettingsRepository> { ControllerMediaLibrarySettingsRepository() }
     single<SearchRepository> { ControllerSearchRepository() }
+    single<SearchHistoryRepository> { ControllerSearchHistoryRepository() }
     single<MediaLibraryRepository> { ControllerMediaLibraryRepository() }
     single<MediaPlaybackRepository> { PlayerManagerPlaybackRepository() }
 }

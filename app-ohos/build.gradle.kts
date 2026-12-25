@@ -14,9 +14,7 @@ plugins {
 
 // Hvigor clean removes app-ohos/build. Keep the Gradle linker output outside that tree.
 layout.buildDirectory.set(layout.projectDirectory.dir("../build/ohos-gradle"))
-val appBuildVersionCode = (System.currentTimeMillis() / 60_000).toInt()
-extra["appBuildVersion"] = appBuildVersionCode.toString()
-extra["appBuildVersionCode"] = appBuildVersionCode
+apply(from = "../gradle/app-version.gradle.kts")
 // CPF Compose 插件的 ohos 渲染后端元数据解析使用 project.repositories（根工程），
 // 因此在根工程显式声明 CPF 仓库，避免 detachedConfiguration 回落到无 CPF 的默认仓库。
 // The CPF Compose plugin resolves ohos render-backend metadata via root project repositories.
@@ -26,12 +24,21 @@ val repoCatalog = rootDir.resolve("../gradle/repositories.txt").readLines()
     .filter { it.contains('=') }
     .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
 allprojects {
+    val inCi = System.getenv("GITHUB_ACTIONS") == "true"
     repositories {
-        mavenLocal()
+        if (!inCi) {
+            mavenLocal()
+        }
         providers.gradleProperty("localMavenRepo").orNull?.let { maven(rootProject.file(it)) }
         maven(rootProject.file("../build/ohos-maven"))
-        listOf("cpf-public", "cpf-inner", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
-            .forEach { maven(repoCatalog.getValue(it)) }
+        if (inCi) {
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "maven-central-google")
+                .forEach { maven(repoCatalog.getValue(it)) }
+            mavenCentral()
+        } else {
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
+                .forEach { maven(repoCatalog.getValue(it)) }
+        }
     }
 }
 
@@ -174,3 +181,4 @@ tasks.register("publishBinariesToHarmonyApp") {
 
 
 apply(from = "../gradle/sae-boundaries.gradle.kts")
+apply(from = "../gradle/architecture-boundaries.gradle.kts")

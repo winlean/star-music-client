@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileShare, fileUri, ListFileOptions, picker } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { http } from '@kit.NetworkKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { huks } from '@kit.UniversalKeystoreKit';
 import { util } from '@kit.ArkTS';
@@ -39,19 +38,20 @@ const CODE_HUKS_KEY_NOT_EXIST: number = 12000011;
 const FD_LEASE_MS: number = 30_000;
 const FD_SWEEP_MS: number = 10_000;
 const FD_MAX: number = 32;
+const STAT_CONCURRENCY: number = 8;
 
 interface Request {
   op: string;
   kind?: number;
   suffixes?: string[];
+  maxSelect?: number;
+  skipPersist?: boolean;
   uri?: string;
   uris?: string[];
-  method?: string;
-  url?: string;
-  headers?: Record<string, string>;
-  body?: string;
   store?: string;
   value?: string;
+  sourcePath?: string;
+  fileName?: string;
 }
 
 interface Entry {
@@ -114,20 +114,33 @@ class FdPool {
     }
   }
 
+  closeAll(): void {
+    const uris: string[] = [];
+    this.leases.forEach((_lease: FdLease, uri: string) => {
+      uris.push(uri);
+    });
+    for (const uri of uris) {
+      this.close(uri);
+    }
+  }
+
   private makeRoom(): void {
     if (this.leases.size < FD_MAX) {
       return;
     }
-    const now = Date.now();
-    let victim: string | undefined = undefined;
-    let oldest = Number.MAX_SAFE_INTEGER;
-    this.leases.forEach((lease: FdLease, uri: string) => {
-      if (lease.expiresAt <= now && lease.expiresAt < oldest) {
-        victim = uri;
-        oldest = lease.expiresAt;
+    this.sweep();
+    while (this.leases.size >= FD_MAX) {
+      let victim: string | undefined = undefined;
+      let oldest = Number.MAX_SAFE_INTEGER;
+      this.leases.forEach((lease: FdLease, uri: string) => {
+        if (lease.expiresAt < oldest) {
+          victim = uri;
+          oldest = lease.expiresAt;
+        }
+      });
+      if (victim === undefined) {
+        break;
       }
-    });
-    if (victim !== undefined) {
       this.close(victim);
     }
   }
@@ -149,10 +162,19 @@ class FdPool {
 export class LocalMediaBridge {
   private readonly context: common.UIAbilityContext;
   private readonly pool: FdPool = new FdPool();
+  private sweepTimer: number | undefined = undefined;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
-    setInterval(() => this.pool.sweep(), FD_SWEEP_MS);
+    this.sweepTimer = setInterval(() => this.pool.sweep(), FD_SWEEP_MS);
+  }
+
+  dispose(): void {
+    if (this.sweepTimer !== undefined) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+    this.pool.closeAll();
   }
 
   /** 由 Kotlin 通过 napi 调用；立即返回，结果通过 StarMediaPickResult 异步送回。 */
@@ -167,23 +189,25 @@ export class LocalMediaBridge {
     const request = JSON.parse(requestJson) as Request;
     hilog.info(DOMAIN, TAG, 'op=%{public}s', request.op);
     if (request.op === 'pick') {
-      await this.doPick(requestId, request.kind === undefined ? 0 : request.kind, suffixesOf(request));
+      await this.doPick(
+        requestId,
+        request.kind === undefined ? 0 : request.kind,
+        suffixesOf(request),
+        request.maxSelect,
+        request.skipPersist === true,
+      );
       return;
     }
     if (request.op === 'expand') {
       const entries: Entry[] = [];
       const failed: string[] = [];
-      this.expandInto(request.uris === undefined ? [] : request.uris, entries, failed, suffixesOf(request));
+      await this.expandInto(request.uris === undefined ? [] : request.uris, entries, failed, suffixesOf(request));
       hilog.info(DOMAIN, TAG, 'expanded to %{public}d file(s), failed %{public}d', entries.length, failed.length);
       reply(requestId, { status: 'ok', entries: entries, failed: failed });
       return;
     }
     if (request.op === 'fd') {
       reply(requestId, { status: 'ok', path: this.pool.acquire(request.uri === undefined ? '' : request.uri) });
-      return;
-    }
-    if (request.op === 'http') {
-      await this.doHttp(requestId, request);
       return;
     }
     if (request.op === 'credential-encrypt' || request.op === 'credential-decrypt') {
@@ -198,43 +222,118 @@ export class LocalMediaBridge {
       reply(requestId, { status: 'ok', missing: await this.activate(request.uris === undefined ? [] : request.uris) });
       return;
     }
+    if (request.op === 'export') {
+      await this.doExport(requestId, request);
+      return;
+    }
     reply(requestId, { status: 'failed', code: 'unknown_op', message: `Unknown op: ${request.op}` });
   }
 
-  /**
-   * JSON HTTP 通道：鸿蒙 Network Kit 的 C API 不能带请求体，账户/曲库接口一律走这里。
-   * 只用于控制面 JSON（小响应）；媒体字节仍走 OhosMediaHttpTransport。
-   */
-  private async doHttp(requestId: number, request: Request): Promise<void> {
-    const url = request.url === undefined ? '' : request.url;
-    const method = (request.method === undefined ? 'POST' : request.method).toUpperCase();
-    if (url === '') {
-      reply(requestId, { status: 'failed', message: 'http url is required' });
+  /** 通过系统保存选择器将应用内部已下载文件导出复制到外部指定位置。 */
+  private async doExport(requestId: number, request: Request): Promise<void> {
+    const sourcePath = request.sourcePath === undefined ? '' : request.sourcePath;
+    const fileName = request.fileName === undefined || request.fileName === '' ? 'audio' : request.fileName;
+    if (sourcePath === '') {
+      reply(requestId, { status: 'failed', message: 'sourcePath is required' });
       return;
     }
-    const client = http.createHttp();
+    if (!canIUse('SystemCapability.FileManagement.UserFileService')) {
+      reply(requestId, { status: 'unsupported', message: 'Document picker is not supported on this device' });
+      return;
+    }
+    let uris: string[];
     try {
-      const headers: Record<string, string> = {};
-      const source: Record<string, string> = request.headers === undefined ? {} : request.headers;
-      const keys = Object.keys(source);
-      for (let i = 0; i < keys.length; i++) {
-        headers[keys[i].toLowerCase()] = source[keys[i]];
-      }
-      const response = await client.request(url, {
-        method: (method as http.RequestMethod),
-        header: headers,
-        extraData: request.body === undefined ? '' : request.body,
-        expectDataType: http.HttpDataType.STRING,
-        connectTimeout: 15000,
-        readTimeout: 20000,
-      });
-      const text = response.result === undefined || response.result === null ? '' : `${response.result}`;
-      reply(requestId, { status: 'ok', httpCode: response.responseCode, body: text });
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [fileName];
+      const documentPicker = new picker.DocumentViewPicker(this.context);
+      uris = await documentPicker.save(options);
     } catch (error) {
-      hilog.error(DOMAIN, TAG, 'http failed: %{public}s', describeError(error as Error));
+      const business = error as BusinessError;
+      if (business !== undefined && business !== null && business.code === CODE_USER_CANCELLED) {
+        reply(requestId, { status: 'cancelled' });
+        return;
+      }
+      hilog.error(DOMAIN, TAG, 'export picker failed: %{public}s', describeError(error as Error));
       reply(requestId, { status: 'failed', message: describeError(error as Error) });
+      return;
+    }
+    if (uris.length === 0) {
+      reply(requestId, { status: 'cancelled' });
+      return;
+    }
+    const destUri = uris[0];
+    let srcFile: fileIo.File | undefined = undefined;
+    let destFile: fileIo.File | undefined = undefined;
+    let openedDest = false;
+    let copied = false;
+    let displayPath = '';
+    let failureMessage: string | undefined = undefined;
+    try {
+      srcFile = await fileIo.open(sourcePath, fileIo.OpenMode.READ_ONLY);
+      destFile = await fileIo.open(
+        destUri,
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC,
+      );
+      openedDest = true;
+      const buffer = new ArrayBuffer(64 * 1024);
+      while (true) {
+        const readBytes = await fileIo.read(srcFile.fd, buffer);
+        if (readBytes <= 0) {
+          break;
+        }
+        let writtenTotal = 0;
+        while (writtenTotal < readBytes) {
+          const chunk = writtenTotal === 0 && readBytes === buffer.byteLength
+            ? buffer
+            : buffer.slice(writtenTotal, readBytes);
+          const written = await fileIo.write(destFile.fd, chunk);
+          if (written <= 0) {
+            throw new Error('export write returned 0 bytes');
+          }
+          writtenTotal += written;
+        }
+      }
+      copied = true;
+      try {
+        displayPath = new fileUri.FileUri(destUri).path || sourceName(destUri);
+      } catch (_err) {
+        displayPath = sourceName(destUri);
+      }
+    } catch (error) {
+      failureMessage = describeError(error as Error);
+      hilog.error(DOMAIN, TAG, 'export copy failed: %{public}s', failureMessage);
     } finally {
-      client.destroy();
+      if (srcFile !== undefined) {
+        try { await fileIo.close(srcFile); } catch (_err) { /* ignore */ }
+      }
+      if (destFile !== undefined) {
+        try { await fileIo.close(destFile); } catch (_err) { /* ignore */ }
+      }
+      if (openedDest && !copied) {
+        await this.deleteExportTarget(destUri);
+      }
+    }
+    if (copied) {
+      reply(requestId, { status: 'saved', path: displayPath });
+    } else {
+      reply(requestId, { status: 'failed', message: failureMessage ?? 'Export failed' });
+    }
+  }
+
+  private async deleteExportTarget(destUri: string): Promise<void> {
+    try {
+      await fileIo.unlink(destUri);
+      return;
+    } catch (_err) {
+      // Some picker URIs require unlinking via the mapped FileUri path.
+    }
+    try {
+      const path = new fileUri.FileUri(destUri).path;
+      if (path) {
+        await fileIo.unlink(path);
+      }
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'export cleanup failed for %{public}s: %{public}s', destUri, describeError(error as Error));
     }
   }
 
@@ -265,17 +364,27 @@ export class LocalMediaBridge {
           { tag: huks.HuksTag.HUKS_TAG_NONCE, value: iv },
         ];
         const options: huks.HuksOptions = { properties: properties, inData: plain };
-        const session = await huks.initSession(alias, options);
-        const encrypted = await huks.finishSession(session.handle, options);
-        const cipherWithTag = encrypted.outData as Uint8Array;
-        if (cipherWithTag.length < 16) {
-          throw new Error('HUKS GCM output is too short');
+        let sessionHandle: number | undefined = undefined;
+        let finished = false;
+        try {
+          const session = await huks.initSession(alias, options);
+          sessionHandle = session.handle;
+          const encrypted = await huks.finishSession(session.handle, options);
+          finished = true;
+          const cipherWithTag = encrypted.outData as Uint8Array;
+          if (!cipherWithTag || cipherWithTag.length < 16) {
+            throw new Error('HUKS GCM output is too short');
+          }
+          const payload = new Uint8Array(iv.length + cipherWithTag.length);
+          payload.set(iv, 0);
+          payload.set(cipherWithTag, iv.length);
+          const encoded = new util.Base64Helper().encodeToStringSync(payload);
+          reply(requestId, { status: 'ok', value: `v1:${encoded}` });
+        } finally {
+          if (sessionHandle !== undefined && !finished) {
+            try { await huks.abortSession(sessionHandle, { properties: [] }); } catch (_err) { /* ignore */ }
+          }
         }
-        const payload = new Uint8Array(iv.length + cipherWithTag.length);
-        payload.set(iv, 0);
-        payload.set(cipherWithTag, iv.length);
-        const encoded = new util.Base64Helper().encodeToStringSync(payload);
-        reply(requestId, { status: 'ok', value: `v1:${encoded}` });
         return;
       }
       if (!value.startsWith('v1:')) {
@@ -283,7 +392,7 @@ export class LocalMediaBridge {
         return;
       }
       const bytes = new util.Base64Helper().decodeSync(value.substring(3));
-      if (bytes.length <= 28) {
+      if (bytes.length < 28) {
         reply(requestId, { status: 'failed', message: 'credential payload is too short' });
         return;
       }
@@ -300,9 +409,20 @@ export class LocalMediaBridge {
         { tag: huks.HuksTag.HUKS_TAG_AE_TAG, value: tag },
       ];
       const options: huks.HuksOptions = { properties: properties, inData: ciphertext };
-      const session = await huks.initSession(alias, options);
-      const decrypted = await huks.finishSession(session.handle, options);
-      reply(requestId, { status: 'ok', value: arrayToString(decrypted.outData as Uint8Array) });
+      let sessionHandle: number | undefined = undefined;
+      let finished = false;
+      try {
+        const session = await huks.initSession(alias, options);
+        sessionHandle = session.handle;
+        const decrypted = await huks.finishSession(session.handle, options);
+        finished = true;
+        const out = decrypted.outData as Uint8Array | undefined;
+        reply(requestId, { status: 'ok', value: out && out.length > 0 ? arrayToString(out) : '' });
+      } finally {
+        if (sessionHandle !== undefined && !finished) {
+          try { await huks.abortSession(sessionHandle, { properties: [] }); } catch (_err) { /* ignore */ }
+        }
+      }
     } catch (error) {
       hilog.error(DOMAIN, TAG, 'credential cipher failed: %{public}s', describeError(error as Error));
       reply(requestId, { status: 'failed', message: describeError(error as Error) });
@@ -310,6 +430,9 @@ export class LocalMediaBridge {
   }
 
   private async ensureCredentialKey(alias: string): Promise<void> {
+    if (!canIUse('SystemCapability.Security.Huks.Core')) {
+      throw new Error('HUKS is not supported on this device');
+    }
     const empty: huks.HuksOptions = { properties: [] };
     let exists = false;
     try {
@@ -331,14 +454,26 @@ export class LocalMediaBridge {
         tag: huks.HuksTag.HUKS_TAG_PURPOSE,
         value: huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_ENCRYPT | huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_DECRYPT,
       },
+      { tag: huks.HuksTag.HUKS_TAG_BLOCK_MODE, value: huks.HuksCipherMode.HUKS_MODE_GCM },
+      { tag: huks.HuksTag.HUKS_TAG_PADDING, value: huks.HuksKeyPadding.HUKS_PADDING_NONE },
     ];
     await huks.generateKeyItem(alias, { properties: properties });
   }
 
-  private async doPick(requestId: number, kind: number, suffixes: string[]): Promise<void> {
+  private async doPick(
+    requestId: number,
+    kind: number,
+    suffixes: string[],
+    maxSelect?: number,
+    skipPersist: boolean = false,
+  ): Promise<void> {
+    if (!canIUse('SystemCapability.FileManagement.UserFileService')) {
+      reply(requestId, { status: 'failed', message: 'Document picker is not supported on this device' });
+      return;
+    }
     let uris: string[];
     try {
-      uris = await this.select(kind, suffixes);
+      uris = await this.select(kind, suffixes, maxSelect);
     } catch (error) {
       const business = error as BusinessError;
       if (business !== undefined && business !== null && business.code === CODE_USER_CANCELLED) {
@@ -354,17 +489,23 @@ export class LocalMediaBridge {
       reply(requestId, { status: 'cancelled' });
       return;
     }
-    const persisted = await this.persist(uris);
-    hilog.info(DOMAIN, TAG, 'grants persisted=%{public}s', `${persisted}`);
+    if (!skipPersist) {
+      const persisted = await this.persist(uris);
+      hilog.info(DOMAIN, TAG, 'grants persisted=%{public}s', `${persisted}`);
+    }
     reply(requestId, { status: 'selected', paths: uris });
   }
 
-  private async select(kind: number, suffixes: string[]): Promise<string[]> {
+  private async select(kind: number, suffixes: string[], maxSelect?: number): Promise<string[]> {
+    if (!canIUse('SystemCapability.FileManagement.UserFileService')) {
+      throw new Error('Document picker is not supported on this device');
+    }
     const options = new picker.DocumentSelectOptions();
-    options.maxSelectNumber = kind === KIND_DIRECTORY ? 1 : MAX_SELECTION;
     if (kind === KIND_DIRECTORY) {
+      options.maxSelectNumber = 1;
       options.selectMode = picker.DocumentSelectMode.FOLDER;
     } else {
+      options.maxSelectNumber = maxSelect !== undefined && maxSelect > 0 ? maxSelect : MAX_SELECTION;
       options.selectMode = picker.DocumentSelectMode.FILE;
       const audioFilter = suffixes.map((suffix: string) => `.${suffix}`).join(',');
       options.fileSuffixFilters = [`Audio|${audioFilter}`];
@@ -376,6 +517,9 @@ export class LocalMediaBridge {
   private async persist(uris: string[]): Promise<boolean> {
     if (uris.length === 0) {
       return true;
+    }
+    if (!canIUse('SystemCapability.FileManagement.AppFileService.FolderAuthorization')) {
+      return false;
     }
     const policies = policiesOf(uris);
     try {
@@ -398,6 +542,9 @@ export class LocalMediaBridge {
   private async activate(uris: string[]): Promise<string[]> {
     if (uris.length === 0) {
       return [];
+    }
+    if (!canIUse('SystemCapability.FileManagement.AppFileService.FolderAuthorization')) {
+      return uris;
     }
     const missing: string[] = [];
     try {
@@ -435,15 +582,15 @@ export class LocalMediaBridge {
   }
 
   /** 把文件/文件夹 URI 展开成音频文件列表；文件夹递归，读不出来的 URI 记进 failed。 */
-  private expandInto(uris: string[], entries: Entry[], failed: string[], suffixes: string[]): void {
+  private async expandInto(uris: string[], entries: Entry[], failed: string[], suffixes: string[]): Promise<void> {
     const seen: Set<string> = new Set<string>();
     for (const uri of uris) {
       try {
-        const info = fileIo.statSync(uri);
+        const info = await fileIo.stat(uri);
         if (info.isDirectory()) {
-          this.expandFolder(uri, entries, seen, failed, suffixes);
+          await this.expandFolder(uri, entries, seen, failed, suffixes);
         } else {
-          this.addEntry(uri, entries, seen, failed);
+          await this.addEntry(uri, entries, seen, failed);
         }
       } catch (error) {
         hilog.error(DOMAIN, TAG, 'expand failed for %{public}s: %{public}s', uri, describeError(error as Error));
@@ -452,7 +599,7 @@ export class LocalMediaBridge {
     }
   }
 
-  private expandFolder(folderUri: string, entries: Entry[], seen: Set<string>, failed: string[], suffixes: string[]): void {
+  private async expandFolder(folderUri: string, entries: Entry[], seen: Set<string>, failed: string[], suffixes: string[]): Promise<void> {
     const directoryUri = folderUri.endsWith('/') ? folderUri : `${folderUri}/`;
     const listOptions: ListFileOptions = { recursion: true };
     let names: string[] = [];
@@ -463,7 +610,7 @@ export class LocalMediaBridge {
     }
     for (const target of targets) {
       try {
-        names = fileIo.listFileSync(target, listOptions);
+        names = await fileIo.listFile(target, listOptions);
         listed = true;
         break;
       } catch (error) {
@@ -474,7 +621,7 @@ export class LocalMediaBridge {
       try {
         // 云盘/第三方文件管理器 URI 的 authority 指向 provider，不能直接 list；FileUri.path 指向可供本进程读取的映射路径。
         const path = new fileUri.FileUri(folderUri).path;
-        names = fileIo.listFileSync(path, listOptions);
+        names = await fileIo.listFile(path, listOptions);
         listed = true;
         hilog.info(DOMAIN, TAG, 'listed folder through FileUri path: %{public}s', path);
       } catch (error) {
@@ -486,22 +633,64 @@ export class LocalMediaBridge {
       return;
     }
     const baseUri = directoryUri;
+    const candidates: string[] = [];
     for (const name of names) {
       const relative = name.startsWith('/') ? name.substring(1) : name;
       if (!isAudio(relative, suffixes)) {
         continue;
       }
-      this.addEntry(`${baseUri}${relative}`, entries, seen, failed);
+      const uri = `${baseUri}${relative}`;
+      if (seen.has(uri)) {
+        continue;
+      }
+      seen.add(uri);
+      candidates.push(uri);
+    }
+    if (candidates.length === 0) {
+      return;
+    }
+    const results: (Entry | undefined)[] = new Array<Entry | undefined>(candidates.length);
+    const workerCount = Math.min(STAT_CONCURRENCY, candidates.length);
+    let nextIndex = 0;
+    const workers: Promise<void>[] = [];
+    for (let i = 0; i < workerCount; i++) {
+      workers.push((async () => {
+        while (true) {
+          const index = nextIndex++;
+          if (index >= candidates.length) {
+            break;
+          }
+          const uri = candidates[index];
+          try {
+            const info = await fileIo.stat(uri);
+            results[index] = {
+              uri: uri,
+              name: sourceName(uri),
+              size: info.size,
+              mtime: info.mtime,
+            };
+          } catch (error) {
+            hilog.error(DOMAIN, TAG, 'stat failed for %{public}s: %{public}s', uri, describeError(error as Error));
+            failed.push(uri);
+          }
+        }
+      })());
+    }
+    await Promise.all(workers);
+    for (const entry of results) {
+      if (entry !== undefined) {
+        entries.push(entry);
+      }
     }
   }
 
-  private addEntry(uri: string, entries: Entry[], seen: Set<string>, failed: string[]): void {
+  private async addEntry(uri: string, entries: Entry[], seen: Set<string>, failed: string[]): Promise<void> {
     if (seen.has(uri)) {
       return;
     }
     seen.add(uri);
     try {
-      const info = fileIo.statSync(uri);
+      const info = await fileIo.stat(uri);
       const entry: Entry = {
         uri: uri,
         name: sourceName(uri),

@@ -8,10 +8,7 @@ plugins {
     alias(libs.plugins.kotlinSerialization) apply false
 }
 
-val appBuildVersionCode = (System.currentTimeMillis() / 60_000).toInt()
-val appBuildVersion = appBuildVersionCode.toString()
-extra["appBuildVersion"] = appBuildVersion
-extra["appBuildVersionCode"] = appBuildVersionCode
+apply(from = "gradle/app-version.gradle.kts")
 
 apply(from = "gradle/sae-boundaries.gradle.kts")
 

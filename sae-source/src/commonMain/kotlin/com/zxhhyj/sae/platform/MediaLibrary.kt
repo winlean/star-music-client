@@ -18,6 +18,13 @@ interface MediaLibrary {
     suspend fun scanSongs(): List<SongBean> =
         throw UnsupportedOperationException("Media discovery is not supported by this store")
 
+    /**
+     * 按 [previousItems]（key = `data`）增量扫描来源；[fullRescan] 为 true 时跳过复用并全量重读。
+     * 默认直接回退至全量 [scanSongs]。
+     */
+    suspend fun scanSongs(previousItems: Map<String, SongBean>, fullRescan: Boolean): List<SongBean> =
+        scanSongs()
+
     /** 仅枚举本次选择的路径，不读取旧根。 */
     suspend fun readImportSongs(paths: List<String>): List<SongBean> =
         throw UnsupportedOperationException("Local path import is not supported by this store")

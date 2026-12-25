@@ -1,5 +1,6 @@
 package com.zxhhyj.music.ui.sheet
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.settings.SettingsController
 
 import androidx.compose.foundation.background
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +56,7 @@ import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 @Composable
 fun StartSheet() {
     val actions = LocalOverlayActions.current
-    LazyColumn(modifier = Modifier.background(StarTheme.colors.background)) {
+    MusicLazyColumn(modifier = Modifier.background(StarTheme.colors.background)) {
         item {
             Column(
                 modifier = Modifier

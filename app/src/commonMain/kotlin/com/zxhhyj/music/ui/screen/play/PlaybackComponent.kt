@@ -1,13 +1,10 @@
 package com.zxhhyj.music.ui.screen.play
 
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.zxhhyj.music.ui.navigation.AppBackHandler
 import com.zxhhyj.ui.basic.PanelController
 import com.zxhhyj.ui.basic.PanelState
-import com.zxhhyj.music.domain.playback.PlayerManager
 
 /**
  * 播放层组件：面板开合、展开页签与展开层返回顺序由组件拥有。
@@ -24,23 +21,21 @@ class PlaybackComponent {
 
     val panelController: PanelController = PanelController(mutableStateOf(PanelState.COLLAPSED))
 
-    var pageState by mutableStateOf(PlaybackPageState(initialWide = false))
-        private set
+    val pageState = PlaybackPageState(initialWide = false)
 
     val backHandler: AppBackHandler = AppBackHandler()
+    private var disposed = false
 
     /**
      * 展开层返回：先退展开页签，再交给外壳收起面板。
      * Expanded-layer back: first walk the expanded tab stacks, then let the shell collapse the panel.
      */
-    fun dispatchBack(): Boolean = backHandler.dispatch()
-
-    init {
-        backHandler.register { pageState.back() }
-    }
+    fun dispatchBack(wide: Boolean, hasSong: Boolean = true): Boolean =
+        !disposed && (backHandler.dispatch() || (hasSong && pageState.back(wide)))
 
     /** 释放注册；宿主销毁时调用。 / Release registrations; invoked when the host is disposed. */
     fun dispose() {
+        disposed = true
         backHandler.clear()
     }
 }

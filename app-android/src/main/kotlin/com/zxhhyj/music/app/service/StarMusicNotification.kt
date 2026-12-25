@@ -2,8 +2,11 @@ package com.zxhhyj.music.app.service
 
 import android.app.Notification
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.util.Base64
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -13,9 +16,23 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import androidx.media.session.MediaButtonReceiver
 import com.zxhhyj.music.R
+import com.zxhhyj.music.platform.mediaHttpTransport
+import com.zxhhyj.sae.data.media.http.MediaHttpRequest
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.music.app.service.notification.BitmapUtils
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.io.Buffer
+import kotlinx.io.IOException
+import kotlinx.io.RawSink
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 
 /**
  * 媒体通知（原样移植）。
@@ -39,6 +56,19 @@ open class StarMusicNotification private constructor(
     private var playing = false
 
     private var position = 0
+
+    private var playbackSpeed = 1f
+
+    private val coverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var coverJob: Job? = null
+
+    private var coverVersion = 0L
+
+    private var lastCoverUrl: String? = null
+
+    @Volatile
+    private var onCoverUpdated: (() -> Unit)? = null
 
     private val skipPrevious =
         NotificationCompat.Action(
@@ -148,6 +178,17 @@ open class StarMusicNotification private constructor(
         return notificationCompat.build()
     }
 
+    fun setOnCoverUpdatedListener(listener: (() -> Unit)?) {
+        onCoverUpdated = listener
+    }
+
+    fun release() {
+        coverJob?.cancel()
+        coverJob = null
+        coverScope.cancel()
+        onCoverUpdated = null
+    }
+
     @Synchronized
     fun setSongBean(songBean: SongBean) {
         metadata
@@ -159,20 +200,34 @@ open class StarMusicNotification private constructor(
             metadata.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, it)
         }
 
-        notificationCompat.apply {
-            setContentTitle(songBean.songName)
-            setContentText(songBean.artistName)
-            try {
-                songBean.coverUrl?.let {
-                    context.contentResolver?.openInputStream(File(it).toUri())?.use { inputStream ->
-                        val bitmap = BitmapFactory.decodeStream(inputStream)
-                        val minBitmap = BitmapUtils.compressBitmap(bitmap)
-                        setLargeIcon(minBitmap)
-                        metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, minBitmap)
-                    }
+        notificationCompat.setContentTitle(songBean.songName)
+        notificationCompat.setContentText(songBean.artistName)
+
+        val coverUrl = songBean.coverUrl?.takeIf { it.isNotBlank() }
+        if (coverUrl != lastCoverUrl) {
+            lastCoverUrl = coverUrl
+            val version = ++coverVersion
+            coverJob?.cancel()
+            coverJob = null
+            if (coverUrl == null) {
+                notificationCompat.setLargeIcon(null as Bitmap?)
+                metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, null)
+            } else if (coverUrl.startsWith("http://", ignoreCase = true) || coverUrl.startsWith("https://", ignoreCase = true)) {
+                notificationCompat.setLargeIcon(null as Bitmap?)
+                metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, null)
+                coverJob = coverScope.launch {
+                    val bitmap = loadHttpCoverBitmap(coverUrl) ?: return@launch
+                    applyCoverIfCurrent(version, bitmap)
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } else {
+                val bitmap = loadCoverBitmap(coverUrl)
+                if (bitmap != null) {
+                    notificationCompat.setLargeIcon(bitmap)
+                    metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
+                } else {
+                    notificationCompat.setLargeIcon(null as Bitmap?)
+                    metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, null)
+                }
             }
         }
 
@@ -180,25 +235,90 @@ open class StarMusicNotification private constructor(
     }
 
     @Synchronized
-    fun setPlaying(playing: Boolean) {
+    private fun applyCoverIfCurrent(version: Long, bitmap: Bitmap) {
+        if (version != coverVersion) return
+        notificationCompat.setLargeIcon(bitmap)
+        metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
+        sessionCompat.setMetadata(metadata.build())
+        onCoverUpdated?.invoke()
+    }
+
+    private suspend fun loadHttpCoverBitmap(coverUrl: String): Bitmap? = try {
+        val buffer = Buffer()
+        val bounded = object : RawSink {
+            private var written = 0L
+            override fun write(source: Buffer, byteCount: Long) {
+                if (written + byteCount > MAX_COVER_BYTES) {
+                    throw IOException("Notification cover exceeds size limit")
+                }
+                buffer.write(source, byteCount)
+                written += byteCount
+            }
+
+            override fun flush() = Unit
+            override fun close() = Unit
+        }.buffered()
+        val response = mediaHttpTransport.execute(
+            MediaHttpRequest("GET", coverUrl, readTimeoutMs = 15_000L),
+            bounded,
+        )
+        bounded.flush()
+        if (response.status !in 200..299 || response.bytesReceived <= 0L) {
+            null
+        } else {
+            val bytes = buffer.readByteArray()
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let(BitmapUtils::compressBitmap)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun loadCoverBitmap(coverUrl: String): Bitmap? = runCatching {
+        val raw = when {
+            coverUrl.startsWith("data:", ignoreCase = true) -> {
+                val comma = coverUrl.indexOf(',')
+                if (comma < 0) return@runCatching null
+                val bytes = Base64.decode(coverUrl.substring(comma + 1), Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+            coverUrl.startsWith("file:", ignoreCase = true) || coverUrl.startsWith("content:", ignoreCase = true) -> {
+                context.contentResolver?.openInputStream(Uri.parse(coverUrl))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            }
+            else -> {
+                context.contentResolver?.openInputStream(File(coverUrl).toUri())?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+            }
+        } ?: return@runCatching null
+        BitmapUtils.compressBitmap(raw)
+    }.getOrNull()
+
+    @Synchronized
+    fun setPlaying(playing: Boolean, speed: Float = playbackSpeed) {
         this.playing = playing
+        this.playbackSpeed = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
         sessionCompat.setPlaybackState(
             PlaybackStateBuilder.setState(
                 if (playing) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING,
                 position.toLong(),
-                0F
+                if (playing) 0F else this.playbackSpeed,
             ).build()
         )
     }
 
     @Synchronized
-    fun setPosition(position: Int) {
+    fun setPosition(position: Int, speed: Float = playbackSpeed) {
         this.position = position
+        this.playbackSpeed = speed.takeIf { it.isFinite() && it > 0f } ?: 1f
         sessionCompat.setPlaybackState(
             PlaybackStateBuilder.setState(
                 if (playing) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING,
                 position.toLong(),
-                0F
+                if (playing) 0F else this.playbackSpeed,
             ).build()
         )
     }
@@ -212,6 +332,7 @@ open class StarMusicNotification private constructor(
     companion object {
 
         private const val NOTIFICATION_CHANNEL_ID = "media_notification_channel"
+        private const val MAX_COVER_BYTES = 10L * 1024L * 1024L
 
         private val PlaybackStateBuilder = PlaybackStateCompat.Builder()
             .setActions(

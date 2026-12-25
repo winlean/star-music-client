@@ -61,14 +61,6 @@ object SettingRepository {
         initialValue = false
     )
 
-    /**
-     * 墨水屏支持。
-     */
-    var EnableLinkUI by mutableSettingStateOf(
-        key = "EnableLinkUI",
-        initialValue = false
-    )
-
     /** 手动切歌交叉淡化 / Crossfade when changing tracks manually. */
     var EnableCrossfade by mutableSettingStateOf(
         key = "EnableCrossfade",
@@ -254,6 +246,54 @@ object SettingRepository {
     var EnableDescending by mutableSettingStateOf(
         key = "EnableDescending",
         initialValue = false
+    )
+
+    /** 输出采样率（Hz）；0 表示自动跟随音源。 / Output sample rate in Hz; 0 follows the source automatically. */
+    var OutputSampleRate by mutableSettingStateOf(
+        key = "OutputSampleRate",
+        initialValue = 0,
+    )
+
+    /** 播放速度倍率（0.5..4.0）。 / Playback speed multiplier. */
+    var PlaybackSpeed by mutableSettingStateOf(
+        key = "PlaybackSpeed",
+        initialValue = 1.0f,
+    )
+
+    /** 是否启用回放增益音量平衡。 / Whether ReplayGain loudness normalization is enabled. */
+    var EnableVolumeBalance by mutableSettingStateOf(
+        key = "EnableVolumeBalance",
+        initialValue = false,
+    )
+
+    /** 混音器重采样质量档位 id。 / Mixer resampler quality preset id. */
+    var ResamplerQuality by mutableSettingStateOf(
+        key = "ResamplerQuality",
+        initialValue = "SINC_8",
+    )
+
+    /** 应用内输出音量（0.0..1.0）。 / In-app output volume (0.0..1.0). */
+    var PlaybackVolume by mutableSettingStateOf(
+        key = "PlaybackVolume",
+        initialValue = 1.0f,
+    )
+
+    /** 是否静音。 / Whether output is muted. */
+    var PlaybackMuted by mutableSettingStateOf(
+        key = "PlaybackMuted",
+        initialValue = false,
+    )
+
+    /** 是否需要在下次启动时重试本地内嵌封面重扫（避免迁移中途退出导致封面永久为空）。 */
+    var PendingLocalCoverRescan by mutableSettingStateOf(
+        key = "PendingLocalCoverRescan",
+        initialValue = false,
+    )
+
+    /** 最近搜索词，新的在前。 / Recent search queries, newest first. */
+    var SearchHistory by mutableSettingStateOf(
+        key = "StarMusicSearchHistory",
+        initialValue = emptyList<String>(),
     )
 
 }

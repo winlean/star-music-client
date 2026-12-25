@@ -15,8 +15,11 @@ import com.zxhhyj.music.ui.navigation.MainNavigator
 import com.zxhhyj.music.ui.navigation.SheetDestination
 import com.zxhhyj.music.ui.sheet.AddToPlayListSheet
 import com.zxhhyj.music.ui.sheet.EqualizerSheet
+import com.zxhhyj.music.ui.sheet.KeyboardShortcutsSheet
 import com.zxhhyj.music.ui.sheet.MediaLibMenuSheet
+import com.zxhhyj.music.ui.sheet.OutputSampleRateSheet
 import com.zxhhyj.music.ui.sheet.PlaylistMenuSheet
+import com.zxhhyj.music.ui.sheet.ResamplerQualitySheet
 import com.zxhhyj.music.ui.sheet.SongMenuSheet
 import com.zxhhyj.music.ui.sheet.SongPanelSheet
 import com.zxhhyj.music.ui.sheet.SongParametersSheet
@@ -58,5 +61,8 @@ internal fun StarSheet(
         SheetDestination.Timer -> TimerSheet()
         SheetDestination.Start -> StartSheet()
         SheetDestination.Equalizer -> PlayerManager.equalizer?.let { EqualizerSheet(it) }
+        SheetDestination.OutputSampleRate -> OutputSampleRateSheet()
+        SheetDestination.ResamplerQuality -> ResamplerQualitySheet()
+        SheetDestination.KeyboardShortcuts -> KeyboardShortcutsSheet()
     }
 }

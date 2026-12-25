@@ -40,10 +40,6 @@ object SettingsController {
         get() = SettingRepository.EnableLyricsTranslation
         set(value) { SettingRepository.EnableLyricsTranslation = value }
 
-    var EnableLinkUI: Boolean
-        get() = SettingRepository.EnableLinkUI
-        set(value) { SettingRepository.EnableLinkUI = value }
-
     var EnableCrossfade: Boolean
         get() = SettingRepository.EnableCrossfade
         set(value) { SettingRepository.EnableCrossfade = value }
@@ -127,4 +123,44 @@ object SettingsController {
     var EnableDescending: Boolean
         get() = SettingRepository.EnableDescending
         set(value) { SettingRepository.EnableDescending = value }
+
+    /** 输出采样率（Hz）；0 表示自动跟随音源。 / Output sample rate in Hz; 0 follows the source automatically. */
+    var OutputSampleRate: Int
+        get() = SettingRepository.OutputSampleRate
+        set(value) { SettingRepository.OutputSampleRate = value }
+
+    /** 播放速度倍率（0.5..4.0）。 / Playback speed multiplier. */
+    var PlaybackSpeed: Float
+        get() = SettingRepository.PlaybackSpeed
+        set(value) { SettingRepository.PlaybackSpeed = value }
+
+    /** 是否启用回放增益音量平衡。 / Whether ReplayGain loudness normalization is enabled. */
+    var EnableVolumeBalance: Boolean
+        get() = SettingRepository.EnableVolumeBalance
+        set(value) { SettingRepository.EnableVolumeBalance = value }
+
+    /** 混音器重采样质量档位 id。 / Mixer resampler quality preset id. */
+    var ResamplerQuality: String
+        get() = SettingRepository.ResamplerQuality
+        set(value) { SettingRepository.ResamplerQuality = value }
+
+    /** 应用内输出音量（0.0..1.0）。 / In-app output volume (0.0..1.0). */
+    var PlaybackVolume: Float
+        get() = SettingRepository.PlaybackVolume
+        set(value) { SettingRepository.PlaybackVolume = value }
+
+    /** 是否静音。 / Whether output is muted. */
+    var PlaybackMuted: Boolean
+        get() = SettingRepository.PlaybackMuted
+        set(value) { SettingRepository.PlaybackMuted = value }
+
+    /** 是否需要在下次启动时重试本地内嵌封面重扫。 */
+    var PendingLocalCoverRescan: Boolean
+        get() = SettingRepository.PendingLocalCoverRescan
+        set(value) { SettingRepository.PendingLocalCoverRescan = value }
+
+    /** 最近搜索词，新的在前。 / Recent search queries, newest first. */
+    var SearchHistory: List<String>
+        get() = SettingRepository.SearchHistory
+        set(value) { SettingRepository.SearchHistory = value }
 }

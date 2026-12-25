@@ -52,7 +52,8 @@ class MediaLibrarySettingsViewModel(
 
     val outputs: Flow<MediaLibrarySettingsOutput> = outputChannel.receiveAsFlow()
 
-    suspend fun scanSource(sourceId: String): ScanResult = repository.scan(sourceId)
+    suspend fun scanSource(sourceId: String, fullRescan: Boolean = false): ScanResult =
+        repository.scan(sourceId, fullRescan)
 
     suspend fun setSourceEnabled(sourceId: String, enabled: Boolean) = repository.setSourceEnabled(sourceId, enabled)
 

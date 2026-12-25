@@ -9,12 +9,12 @@ import com.zxhhyj.music.resources.crossfade
 import com.zxhhyj.music.resources.crossfade_duration
 import com.zxhhyj.music.resources.crossfade_duration_title
 import com.zxhhyj.music.resources.crossfade_info
-import com.zxhhyj.music.resources.e_ink_screen_mode
 import com.zxhhyj.music.resources.ic_material_equalizer
 import com.zxhhyj.music.resources.ic_material_library_music
+import com.zxhhyj.music.resources.ic_material_pause
 import com.zxhhyj.music.resources.ic_material_play_arrow
 import com.zxhhyj.music.resources.ic_material_save
-import com.zxhhyj.music.resources.ic_material_science
+import com.zxhhyj.music.resources.is_playing_with_other_apps
 import com.zxhhyj.music.resources.play_memory
 import com.zxhhyj.music.resources.spatial_audio
 import com.zxhhyj.music.resources.spatial_audio_info
@@ -31,16 +31,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
 /** 共享的实验室设置行。 / Shared lab settings rows. */
-internal val StarLabSettingRows: List<SettingsRow> = listOf(
-    switchRow(
-        id = "lab.e-ink",
-        order = 0,
-        icon = Res.drawable.ic_material_science,
-        title = Res.string.e_ink_screen_mode,
-        checked = { SettingsController.EnableLinkUI },
-        onCheckedChange = { SettingsController.EnableLinkUI = it },
-    ),
-)
+internal val StarLabSettingRows: List<SettingsRow> = emptyList()
 
 /** 所有平台共用的播放设置行。 / Playback settings rows shared by every platform. */
 internal val StarCommonPlaybackSettingRows: List<SettingsRow> = listOf(
@@ -118,6 +109,16 @@ private val spatialRows: List<SettingsRow> = listOf(
     },
 )
 
+/** 原生平台共用的「与其他 App 同时播放」设置行。 / Shared co-playback setting row for native platforms. */
+internal val AllowConcurrentPlaybackSettingRow: SettingsRow = switchRow(
+    id = "playback.audio-focus",
+    order = 10,
+    icon = Res.drawable.ic_material_pause,
+    title = Res.string.is_playing_with_other_apps,
+    checked = { SettingsController.EnableIsPlayingWithOtherApps },
+    onCheckedChange = { SettingsController.EnableIsPlayingWithOtherApps = it },
+)
+
 /** 按后端能力与平台附加项组装播放设置行，统一按 order 排序。 / Assembles playback rows from backend capabilities and platform extras, sorted by order. */
 internal fun playbackSettingRows(
     supportsCrossfade: Boolean,
@@ -128,6 +129,15 @@ internal fun playbackSettingRows(
     if (supportsCrossfade) addAll(crossfadeRows)
     if (supportsSpatial) addAll(spatialRows)
     addAll(extra)
+}.sortedBy { it.order }
+
+/** 音频页独占的 DSP 设置行：按后端能力提供均衡器入口之外的空间音频与交叉淡化控制。 / DSP rows shown on the audio page. */
+internal fun audioEffectSettingRows(
+    supportsCrossfade: Boolean,
+    supportsSpatial: Boolean,
+): List<SettingsRow> = buildList<SettingsRow> {
+    if (supportsCrossfade) addAll(crossfadeRows)
+    if (supportsSpatial) addAll(spatialRows)
 }.sortedBy { it.order }
 
 /** 共用设置开关的外观，功能仍由调用者决定。 / Shares the setting-switch appearance while callers supply the behavior. */

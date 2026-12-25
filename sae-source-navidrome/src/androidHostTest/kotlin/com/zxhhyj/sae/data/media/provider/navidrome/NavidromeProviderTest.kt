@@ -313,6 +313,60 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun formatsSyncedStructuredLyricsAsLrcAndPrefersSyncedEntry() = runBlocking {
+        val response = ok(
+            """
+            {"status":"ok","lyricsList":{"structuredLyrics":[
+              {"synced":false,"line":[{"value":"plain fallback"}]},
+              {"synced":true,"offset":500,"line":[
+                {"start":400,"value":"intro"},
+                {"start":12500,"value":"line one"},
+                {"start":12500,"value":"翻译一"},
+                {"start":65005,"value":"line\ntwo"},
+                {"start":70000,"value":"   "}
+              ]},
+              {"synced":true,"line":[{"start":1000,"value":"secondary copy"}]}
+            ]}}
+            """.trimIndent()
+        )
+        val provider = NavidromeMediaSourceProvider(FakeClient { response })
+
+        val result = provider.lyrics(source(), MediaItemRef("navidrome-test", "tr-1"))
+        assertIs<ProviderResult.Success<String?>>(result)
+        assertEquals(
+            "[00:00.000]intro\n[00:12.000]line one\n[00:12.000]翻译一\n[01:04.505]line two",
+            result.value,
+        )
+
+        val negativeOffsetResponse = ok(
+            """
+            {"status":"ok","lyricsList":{"structuredLyrics":[
+              {"synced":true,"line":[{"start":1000,"value":"   "}]},
+              {"synced":true,"offset":-500,"line":[{"start":1000,"value":"delayed"}]}
+            ]}}
+            """.trimIndent()
+        )
+        val negativeProvider = NavidromeMediaSourceProvider(FakeClient { negativeOffsetResponse })
+        val negativeResult = negativeProvider.lyrics(source(), MediaItemRef("navidrome-test", "tr-1"))
+        assertIs<ProviderResult.Success<String?>>(negativeResult)
+        assertEquals("[00:01.500]delayed", negativeResult.value)
+
+        val untimedFallbackResponse = ok(
+            """
+            {"status":"ok","lyricsList":{"structuredLyrics":[
+              {"synced":true,"line":[{"start":1000,"value":"   "}]},
+              {"synced":false,"line":[{"value":"plain one"},{"value":"plain two"}]},
+              {"synced":false,"line":[{"value":"duplicate plain"}]}
+            ]}}
+            """.trimIndent()
+        )
+        val plainProvider = NavidromeMediaSourceProvider(FakeClient { untimedFallbackResponse })
+        val plainResult = plainProvider.lyrics(source(), MediaItemRef("navidrome-test", "tr-1"))
+        assertIs<ProviderResult.Success<String?>>(plainResult)
+        assertEquals("plain one\nplain two", plainResult.value)
+    }
+
+    @Test
     fun factoryDeclaresBrowsePlayAndArtworkWithItsOwnForm() {
         val factory = NavidromeMediaSourceProviderFactory {
             error("Descriptor lookup must not create an HTTP transport")

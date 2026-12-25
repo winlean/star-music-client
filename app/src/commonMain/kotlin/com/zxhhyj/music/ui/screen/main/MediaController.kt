@@ -1,7 +1,5 @@
 package com.zxhhyj.music.ui.screen.main
 
-import com.zxhhyj.music.domain.settings.SettingsController
-
 import com.zxhhyj.ui.basic.silentClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -53,6 +51,7 @@ import com.zxhhyj.ui.basic.PanelController
 import com.zxhhyj.ui.basic.PanelState
 import com.zxhhyj.music.ui.screen.play.playbackKey
 import com.zxhhyj.music.ui.screen.play.playbackScrubTrack
+import com.zxhhyj.music.ui.screen.play.rememberPlaybackProgress
 import com.zxhhyj.music.ui.screen.play.rememberPlaybackScrub
 import com.zxhhyj.ui.basic.AppCard
 import com.zxhhyj.ui.basic.AppDivider
@@ -80,6 +79,7 @@ fun AdaptiveMediaController(
         )
     } else {
         ExpandedMediaController(
+            active = panelController.panelState == PanelState.COLLAPSED,
             coverUrl = song.coverUrl,
             title = song.songName,
             artist = song.artistName.orEmpty(),
@@ -112,21 +112,13 @@ private fun CompactMediaController(
             backgroundColor = Color.DarkGray,
             elevation = 4.dp,
         ) {
-            if (SettingsController.EnableLinkUI) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.DarkGray)
-                )
-            } else {
-                AlbumMotionBlur(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.DarkGray),
-                    albumUrl = coverUrl,
-                    paused = true,
-                )
-            }
+            AlbumMotionBlur(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.DarkGray),
+                albumUrl = coverUrl,
+                paused = true,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -168,6 +160,7 @@ private fun CompactMediaController(
 
 @Composable
 private fun ExpandedMediaController(
+    active: Boolean,
     coverUrl: String?,
     title: String,
     artist: String,
@@ -253,7 +246,7 @@ private fun ExpandedMediaController(
                     }
                 }
                 if (showProgress) {
-                    PlaybackProgress(modifier = Modifier.weight(1f).widthIn(max = 440.dp))
+                    PlaybackProgress(active = active, modifier = Modifier.weight(1f).widthIn(max = 440.dp))
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                     AppIconButton(
@@ -295,12 +288,12 @@ private fun PlayPauseButton(
 }
 
 @Composable
-private fun PlaybackProgress(modifier: Modifier = Modifier) {
+private fun PlaybackProgress(active: Boolean, modifier: Modifier = Modifier) {
     val song by PlayerManager.currentSong.collectAsState()
     val index by PlayerManager.index.collectAsState()
-    val progress by PlayerManager.progress.collectAsState()
+    val progress by rememberPlaybackProgress(active, song?.playbackKey, index)
     val duration by PlayerManager.duration.collectAsState()
-    val scrub = rememberPlaybackScrub(playbackScrubTrack(song?.playbackKey, index), progress, duration)
+    val scrub = rememberPlaybackScrub(playbackScrubTrack(song?.playbackKey, index), progress, duration, active)
     val progressText = scrub.positionMs.toTimeString()
     val durationText = scrub.durationMs.toTimeString()
     val seekLabel = stringResource(Res.string.playback_seek)

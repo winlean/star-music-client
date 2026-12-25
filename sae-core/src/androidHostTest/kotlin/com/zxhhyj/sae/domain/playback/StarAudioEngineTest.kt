@@ -34,10 +34,10 @@ class StarAudioEngineTest {
         override suspend fun testSource(source: MediaSource): ProviderResult<Unit> = ProviderResult.Success(Unit)
         override suspend fun setSourceEnabled(sourceId: String, enabled: Boolean) = Unit
         override suspend fun removeSource(sourceId: String) = Unit
-        override suspend fun scan(sourceId: String): ScanResult = ScanResult.Rejected(
+        override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult = ScanResult.Rejected(
             com.zxhhyj.sae.domain.model.media.ScanRejection.NO_ITEMS,
         )
-        override suspend fun scanAll() = com.zxhhyj.sae.domain.model.media.BatchScanReport(emptyList())
+        override suspend fun scanAll(fullRescan: Boolean) = com.zxhhyj.sae.domain.model.media.BatchScanReport(emptyList())
         override suspend fun importLocalItems(items: List<MediaItem>): ScanResult = ScanResult.Rejected(
             com.zxhhyj.sae.domain.model.media.ScanRejection.NO_ITEMS,
         )

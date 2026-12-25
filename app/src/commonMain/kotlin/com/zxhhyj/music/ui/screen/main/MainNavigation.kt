@@ -1,5 +1,6 @@
 package com.zxhhyj.music.ui.screen.main
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.library.PlaylistController
 
 import androidx.compose.foundation.Image
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -157,7 +157,7 @@ private fun MainSidebar(
         }
         Spacer(modifier = Modifier.height(StarTheme.spacing.xxl))
         // 主导航与歌单共用滚动区，短窗口也不会挤走固定的设置入口。 / Share one scroll area so short windows retain the fixed settings footer.
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -373,7 +373,7 @@ private fun MainNavigationRail(
     ) {
         AppBrand()
         Spacer(modifier = Modifier.height(StarTheme.spacing.xl))
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,

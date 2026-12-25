@@ -120,16 +120,64 @@ internal fun navidromeSearchSongs(envelope: JsonObject): List<NavidromeChild> {
     return songs.mapNotNull { song -> (song as? JsonObject)?.toChild(defaultDirectory = false) }
 }
 
-/** `getLyricsBySongId` 的结构化歌词；把每一行拼成换行分隔的纯文本。 / Structured lyrics flattened to plain lines. */
+/**
+ * `getLyricsBySongId` 的结构化歌词：优先选同步条目并转为标准 LRC，否则退回纯文本换行。
+ * Structured lyrics: prefer a synced entry converted to standard LRC, otherwise fall back to plain lines.
+ */
 internal fun navidromeStructuredLyrics(envelope: JsonObject): String? {
     val list = envelope["lyricsList"] as? JsonObject ?: return null
     val structured = list["structuredLyrics"] as? JsonArray ?: return null
-    val lines = structured.flatMap { entry ->
-        val lineArray = (entry as? JsonObject)?.get("line") as? JsonArray ?: return@flatMap emptyList()
-        lineArray.mapNotNull { line -> (line as? JsonObject)?.jsonString("value") }
+    val candidates = structured.mapNotNull { entry ->
+        val obj = entry as? JsonObject ?: return@mapNotNull null
+        val lineArray = obj["line"] as? JsonArray ?: return@mapNotNull null
+        val lines = lineArray.mapNotNull { line ->
+            val lineObj = line as? JsonObject ?: return@mapNotNull null
+            val value = lineObj.jsonString("value") ?: return@mapNotNull null
+            NavidromeLyricLine(startMs = lineObj.jsonLong("start"), value = value)
+        }
+        val nonBlank = lines.filter { it.value.isNotBlank() }
+        if (nonBlank.isEmpty()) return@mapNotNull null
+        NavidromeStructuredLyrics(
+            synced = obj.jsonBoolean("synced") == true,
+            offsetMs = obj.jsonLong("offset") ?: 0L,
+            lines = nonBlank,
+            hasTimedLines = nonBlank.any { it.startMs != null },
+        )
     }
-    return lines.joinToString("\n").takeIf { it.isNotBlank() }
+    val chosen = candidates.firstOrNull { it.synced && it.hasTimedLines }
+        ?: candidates.firstOrNull { it.hasTimedLines }
+        ?: candidates.firstOrNull()
+        ?: return null
+    if (!chosen.hasTimedLines) {
+        return chosen.lines.joinToString("\n") { it.value }.takeIf { it.isNotBlank() }
+    }
+    // OpenSubsonic 规范里正 offset 表示歌词提前出现、负值表示延后，直接换算进时间戳。
+    // Per OpenSubsonic, positive offset shifts lyrics earlier and negative delays them; apply it directly.
+    return chosen.lines.mapNotNull { line ->
+        val startMs = line.startMs ?: return@mapNotNull null
+        val text = line.value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').trim()
+        if (text.isEmpty()) return@mapNotNull null
+        "${formatLrcTimestamp(startMs - chosen.offsetMs)}$text"
+    }.joinToString("\n").takeIf { it.isNotBlank() }
 }
+
+private fun formatLrcTimestamp(timeMs: Long): String {
+    val clamped = timeMs.coerceAtLeast(0L)
+    val totalSeconds = clamped / 1_000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    val millis = clamped % 1_000L
+    return "[${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}.${millis.toString().padStart(3, '0')}]"
+}
+
+private data class NavidromeLyricLine(val startMs: Long?, val value: String)
+
+private data class NavidromeStructuredLyrics(
+    val synced: Boolean,
+    val offsetMs: Long,
+    val lines: List<NavidromeLyricLine>,
+    val hasTimedLines: Boolean,
+)
 
 /** `getSong` 返回的单个歌曲。 / The single song returned by `getSong`. */
 internal fun navidromeSong(envelope: JsonObject): NavidromeChild? =

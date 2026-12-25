@@ -9,20 +9,24 @@ import android.media.session.MediaSession
 import android.os.Build
 import android.support.v4.media.session.MediaSessionCompat
 import android.view.KeyEvent
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.LifecycleService
 import androidx.media.session.MediaButtonReceiver
 import com.zxhhyj.music.MainActivity
 import com.zxhhyj.music.app.AppInitializer
+import com.zxhhyj.music.data.media.SaeRuntime
 import com.zxhhyj.music.data.settings.SettingRepository
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.platform.PlatformLog
+import com.zxhhyj.sae.platform.audio.AudioBecomingNoisyManager
 import com.zxhhyj.sae.platform.audio.AudioFocusUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
@@ -109,6 +113,15 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
      */
     private var mStarMusicNotification: StarMusicNotification? = null
 
+    /** 临时失去音频焦点导致的暂停：保留焦点等待系统回调恢复，避免在 pause 流里误放弃焦点。 */
+    @Volatile
+    private var pausedByTransientLoss = false
+
+    /**
+     * 音频输出切换为扬声器（如拔出耳机）时的监听管理器
+     */
+    private var mAudioBecomingNoisyManager: AudioBecomingNoisyManager? = null
+
     /**
      * 管理音频焦点
      */
@@ -123,6 +136,10 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
         super.onDestroy()
         serviceScope.cancel()
         pendingMediaButtons.clear()
+        mAudioBecomingNoisyManager?.setEnabled(false)
+        mAudioBecomingNoisyManager = null
+        mStarMusicNotification?.release()
+        SaeRuntime.setAudioDucking(false)
         mAudioFocusUtils.abandonAudioFocus() // 放弃音频焦点
         mMediaSession?.apply {
             isActive = false // 设置媒体会话为非活动状态
@@ -170,7 +187,9 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
             )
         }
         mMediaSession = session
-        val notification = StarMusicNotification.Builder(this, session)
+        val notification = StarMusicNotification.Builder(this, session).apply {
+            setOnCoverUpdatedListener { refreshMediaNotifications() }
+        }
         mStarMusicNotification = notification
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForeground(NOTIFICATION_ID, notification.build())
@@ -183,6 +202,17 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
         session.setCallback(MediaSessionCallback())
         session.isActive = true
         playbackConnected = true
+        val audioBecomingNoisyManager = AudioBecomingNoisyManager(this) {
+            val wasPausedByTransientLoss = pausedByTransientLoss
+            pausedByTransientLoss = false
+            SaeRuntime.setAudioDucking(false)
+            PlayerManager.pause()
+            if (wasPausedByTransientLoss && PlayerManager.pause.value) {
+                mAudioFocusUtils.abandonAudioFocus()
+            }
+        }
+        audioBecomingNoisyManager.setEnabled(true)
+        mAudioBecomingNoisyManager = audioBecomingNoisyManager
         while (pendingMediaButtons.isNotEmpty()) {
             MediaButtonReceiver.handleIntent(session, pendingMediaButtons.removeFirst())
         }
@@ -194,22 +224,49 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
             }
         }.launchIn(serviceScope)
         PlayerManager.progress.onEach {
-            mStarMusicNotification?.setPosition(it)
+            mStarMusicNotification?.setPosition(it, SettingRepository.PlaybackSpeed.coerceIn(0.5f, 4f))
         }.launchIn(serviceScope)
         PlayerManager.duration.onEach {
             mStarMusicNotification?.setDuration(it.toLong())
         }.launchIn(serviceScope)
-        PlayerManager.pause.onEach {
-            mStarMusicNotification?.setPlaying(it)
+        snapshotFlow { SettingRepository.EnableIsPlayingWithOtherApps }
+            .distinctUntilChanged()
+            .onEach { allowConcurrent ->
+                if (allowConcurrent) {
+                    pausedByTransientLoss = false
+                    SaeRuntime.setAudioDucking(false)
+                    mAudioFocusUtils.abandonAudioFocus()
+                }
+            }
+            .launchIn(serviceScope)
+        PlayerManager.pause.onEach { paused ->
+            mStarMusicNotification?.setPlaying(paused, SettingRepository.PlaybackSpeed.coerceIn(0.5f, 4f))
             refreshMediaNotifications()
 
-            if (!it) {
-                mAudioFocusUtils.requestAudioFocus(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
+            if (!paused) {
+                pausedByTransientLoss = false
+                SaeRuntime.setAudioDucking(false)
+                if (SettingRepository.EnableIsPlayingWithOtherApps) {
+                    mAudioFocusUtils.abandonAudioFocus()
+                } else {
+                    when (val result = mAudioFocusUtils.requestAudioFocus(AudioManager.AUDIOFOCUS_GAIN)) {
+                        AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> Unit
+                        AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                            pausedByTransientLoss = true
+                            PlayerManager.pause()
+                            PlatformLog.d("StarMusicService", "Audio focus delayed; pausing until granted")
+                        }
+                        else -> {
+                            PlayerManager.pause()
+                            PlatformLog.d("StarMusicService", "Audio focus request failed: $result")
+                        }
+                    }
+                }
             } else {
-                mAudioFocusUtils.abandonAudioFocus()
+                SaeRuntime.setAudioDucking(false)
+                if (!pausedByTransientLoss) {
+                    mAudioFocusUtils.abandonAudioFocus()
+                }
             }
         }.launchIn(serviceScope)
         // 索引是引擎的同步状态，避免把异步歌单投影的初始 null 当作清空。 / Use the engine index rather than mistaking the async playlist projection's initial null for an empty queue.
@@ -245,6 +302,13 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
         override fun onSkipToNext() {
             super.onSkipToNext()
             PlayerManager.skipToNext()
+        }
+
+        override fun onStop() {
+            super.onStop()
+            PlayerManager.pause()
+            mNotificationManager?.cancelAll()
+            stopSelf()
         }
 
         override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
@@ -312,22 +376,33 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
     }
 
     override fun onLoss() {
+        pausedByTransientLoss = false
+        SaeRuntime.setAudioDucking(false)
         if (!SettingRepository.EnableIsPlayingWithOtherApps) {
             PlayerManager.pause()
         }
     }
 
     override fun onLossTransient() {
-        if (!SettingRepository.EnableIsPlayingWithOtherApps) {
+        SaeRuntime.setAudioDucking(false)
+        if (!SettingRepository.EnableIsPlayingWithOtherApps && !PlayerManager.pause.value) {
+            pausedByTransientLoss = true
             PlayerManager.pause()
         }
     }
 
     override fun onLossTransientCanDuck() {
+        if (!SettingRepository.EnableIsPlayingWithOtherApps && !PlayerManager.pause.value) {
+            SaeRuntime.setAudioDucking(true)
+        }
     }
 
     override fun onGain(lossTransient: Boolean, lossTransientCanDuck: Boolean) {
-        if (lossTransient) {
+        if (lossTransientCanDuck || SaeRuntime.audioDuckFactor != 1f) {
+            SaeRuntime.setAudioDucking(false)
+        }
+        if (lossTransient && pausedByTransientLoss) {
+            pausedByTransientLoss = false
             PlayerManager.start()
         }
     }

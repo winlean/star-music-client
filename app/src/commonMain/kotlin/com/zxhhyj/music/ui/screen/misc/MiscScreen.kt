@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.screen.misc
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.misc
 import com.zxhhyj.music.ui.feature.SettingsRow
@@ -23,7 +23,7 @@ internal fun MiscScreen(rows: List<SettingsRow>) {
         },
         modifier = Modifier.fillMaxSize(),
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             if (rows.isNotEmpty()) {
                 item {

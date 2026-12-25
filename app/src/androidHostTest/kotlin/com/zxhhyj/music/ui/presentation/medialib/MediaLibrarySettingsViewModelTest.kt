@@ -46,11 +46,13 @@ class MediaLibrarySettingsViewModelTest {
         override val excludeShortSongsEnabled: Boolean = false
 
         var scans: Int = 0
+        var lastFullRescan: Boolean? = null
         var removes: Int = 0
         var excludeUpdates: Int = 0
 
-        override suspend fun scan(sourceId: String): ScanResult {
+        override suspend fun scan(sourceId: String, fullRescan: Boolean): ScanResult {
             scans++
+            lastFullRescan = fullRescan
             return ScanResult.Busy
         }
 
@@ -89,10 +91,13 @@ class MediaLibrarySettingsViewModelTest {
         val viewModel = MediaLibrarySettingsViewModel(repository)
 
         viewModel.scanSource("source-1")
+        assertEquals(false, repository.lastFullRescan)
+        viewModel.scanSource("source-1", fullRescan = true)
+        assertEquals(true, repository.lastFullRescan)
         viewModel.removeSource("source-1")
         viewModel.setExcludeShortSongs(true)
 
-        assertEquals(1, repository.scans)
+        assertEquals(2, repository.scans)
         assertEquals(1, repository.removes)
         assertEquals(1, repository.excludeUpdates)
     }

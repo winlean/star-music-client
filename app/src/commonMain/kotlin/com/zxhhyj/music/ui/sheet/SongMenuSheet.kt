@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.sheet
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.domain.library.TagEditingService
 
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +45,11 @@ import com.zxhhyj.music.resources.download_failed
 import com.zxhhyj.music.resources.download_no_space
 import com.zxhhyj.music.resources.download_denied
 import com.zxhhyj.music.resources.download_unsupported
+import com.zxhhyj.music.resources.export_failed
+import com.zxhhyj.music.resources.export_saved
+import com.zxhhyj.music.resources.export_to_external
+import com.zxhhyj.music.resources.export_unsupported
+import com.zxhhyj.music.resources.ic_material_export
 import com.zxhhyj.music.resources.remove_local_copy
 import com.zxhhyj.music.resources.local_copy_removed
 import com.zxhhyj.music.resources.local_copy_remove_failed
@@ -63,7 +68,12 @@ import com.zxhhyj.music.resources.unknown
 import com.zxhhyj.music.domain.library.CloudTrackDownloader
 import com.zxhhyj.music.domain.library.DownloadErrorCode
 import com.zxhhyj.music.domain.library.TrackDownloadResult
+import com.zxhhyj.music.platform.ExportFileResult
+import com.zxhhyj.music.platform.exportDownloadedFile
 import com.zxhhyj.music.platform.mediaHttpTransport
+import com.zxhhyj.music.platform.suggestedExportFileName
+import com.zxhhyj.music.platform.supportsDownloads
+import com.zxhhyj.music.platform.supportsExternalExport
 import com.zxhhyj.music.domain.library.DownloadedTrackRegistry
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 
@@ -80,7 +90,7 @@ fun SongMenuSheet(
     val isCloudSong = songBean.sourceId?.startsWith("star-music-cloud") == true
     val songKey = songBean.storageKey()
     val downloadedCopy = DownloadedTrackRegistry.find(songKey)
-    LazyColumn {
+    MusicLazyColumn {
         item {
             ItemSpacer()
         }
@@ -174,7 +184,7 @@ fun SongMenuSheet(
                         ComposeToast.postToast(getString(Res.string.added_to_playlist))
                     }
                 }
-                if (isCloudSong) {
+                if (isCloudSong && supportsDownloads) {
                     ItemDivider()
                     Item(
                         icon = {
@@ -232,6 +242,38 @@ fun SongMenuSheet(
                         }
                     }
                 }
+                if (downloadedCopy != null && supportsExternalExport) {
+                    ItemDivider()
+                    Item(
+                        icon = {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_material_export),
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text(text = stringResource(Res.string.export_to_external)) },
+                        subText = { },
+                        enabled = !downloading,
+                    ) {
+                        downloading = true
+                        coroutineScope.launch {
+                            try {
+                                val fileName = suggestedExportFileName(songBean.songName, downloadedCopy.location)
+                                when (val result = exportDownloadedFile(downloadedCopy.location, fileName)) {
+                                    is ExportFileResult.Saved ->
+                                        ComposeToast.postToast(getString(Res.string.export_saved, result.location))
+                                    ExportFileResult.Cancelled -> Unit
+                                    ExportFileResult.Unsupported ->
+                                        ComposeToast.postToast(getString(Res.string.export_unsupported))
+                                    is ExportFileResult.Failed ->
+                                        ComposeToast.postToast(getString(Res.string.export_failed))
+                                }
+                            } finally {
+                                downloading = false
+                            }
+                        }
+                    }
+                }
                 if (downloadedCopy != null) {
                     ItemDivider()
                     Item(
@@ -281,7 +323,7 @@ fun SongMenuSheet(
         item {
             ItemSpacer()
         }
-        if (TagEditingService.available) {
+        if (TagEditingService.canEdit(songBean)) {
             item {
                 RoundColumn {
                     Item(

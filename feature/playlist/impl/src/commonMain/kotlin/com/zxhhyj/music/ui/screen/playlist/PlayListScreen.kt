@@ -3,7 +3,6 @@ package com.zxhhyj.music.ui.screen.playlist
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import com.zxhhyj.ui.basic.StarAdaptiveGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,6 +12,7 @@ import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_material_add
 import com.zxhhyj.music.resources.ic_material_more_vert
 import com.zxhhyj.music.resources.play_list
+import com.zxhhyj.music.ui.component.MusicAdaptiveGrid
 import com.zxhhyj.music.ui.component.EmptyStateBox
 import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.item.PlayListItem
@@ -67,7 +67,7 @@ fun PlayListScreen(
             bottom = insets.calculateBottomPadding()
         )
         EmptyStateBox(empty = playlists.isEmpty()) {
-            StarAdaptiveGrid(
+            MusicAdaptiveGrid(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = gridContentPadding,
             ) {

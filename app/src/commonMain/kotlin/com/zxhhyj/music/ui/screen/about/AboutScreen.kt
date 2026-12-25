@@ -1,10 +1,10 @@
 package com.zxhhyj.music.ui.screen.about
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.content.GitProjectHome
 import com.zxhhyj.music.ui.content.PrivacyPolicyURL
 import com.zxhhyj.music.ui.content.RedBookHome
@@ -42,7 +42,7 @@ fun AboutScreen(
         topBar = {
             AppCenterTopBar(title = { Text(text = stringResource(Res.string.about)) })
         }) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             item {
                 RoundColumn() {
@@ -131,9 +131,9 @@ fun AboutScreen(
                         },
                         text = { Text(text = stringResource(Res.string.qq_group)) },
                         subText = { }) {
-                        // ?ActivityUtils.openQQGroup 的等价实现（mqqopensdkapi scheme，交给平?openUrl 打开?
+                        // 等价于 ActivityUtils.openQQGroup（mqqopensdkapi scheme，交给平台 openUrl 打开）。
                         openUrl(
-                            "mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D" +
+                            "mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26jump_from%3Dwebapi%26k%3D" +
                                 "Cd-49roM1cv_k39_CJmsBh_J3AS9m3Mz"
                         )
                     }

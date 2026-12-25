@@ -3,11 +3,31 @@
 package com.zxhhyj.music.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.value
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readByteArray
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import platform.posix.localtime_r
+import platform.posix.time
+import platform.posix.time_tVar
+import platform.posix.tm
+import platform.posix.tzset
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -28,24 +48,25 @@ actual object PlatformInfo {
 }
 
 actual val platformExternalStoragePath: String = ""
-actual val coverFilesDirPath: String = ""
+actual val coverFilesDirPath: String = "/data/storage/el2/base/files/$COVER_CACHE_DIR_NAME"
 
 @Composable
 actual fun appFontFamily(): FontFamily? = null
 
 actual fun defaultMusicServerUrl(): String = "https://music.zxhhyj.com"
 
+actual val usesMacShortcutSymbols: Boolean = false
+
 actual fun openUrl(url: String) {
-    // PLATFORM(ohos): TODO 通过 want 打开浏览器：
-    //   val context = ...; context.startAbility(want) ; 或使用 @ohos.app.ability.common
+    OhosSystemBridge.send(OhosSystemCommand(op = "openUrl", text = url))
 }
 
 actual fun openMail(mail: String) {
-    // PLATFORM(ohos): TODO 通过 want + mailto scheme 打开邮件
+    OhosSystemBridge.send(OhosSystemCommand(op = "openMail", text = mail))
 }
 
 actual fun copyTextToClipboard(text: String) {
-    // PLATFORM(ohos): TODO 使用 @ohos.pasteboard 写入剪贴板
+    OhosSystemBridge.send(OhosSystemCommand(op = "copyText", text = text))
 }
 
 actual object PlatformLog {
@@ -57,15 +78,27 @@ actual object PlatformLog {
     }
 }
 
-@OptIn(ExperimentalTime::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalTime::class)
 actual fun currentDateParts(): DateParts {
-    // ohosArm64 上没有 kotlinx-datetime 依赖，用标准库 epoch 毫秒 + 纯 Kotlin 公历换算（UTC）
+    // 优先使用 POSIX localtime_r 读取设备本地时区日期，避免 UTC 凌晨偏移；失败时回退到纯 Kotlin UTC 换算。
+    memScoped {
+        tzset()
+        val now = alloc<time_tVar>()
+        now.value = time(null)
+        val local = alloc<tm>()
+        if (localtime_r(now.ptr, local.ptr) != null) {
+            return DateParts(
+                year = local.tm_year + 1900,
+                month = local.tm_mon + 1,
+                day = local.tm_mday,
+            )
+        }
+    }
     val millis = Clock.System.now().toEpochMilliseconds()
     val totalSeconds = millis / 1000
-    var days = totalSeconds / 86_400
-    val secondsOfDay = totalSeconds - days * 86_400
+    val days = totalSeconds / 86_400
     // Howard Hinnant civil_from_days（与 commonMain UnitUtils.timestampToString 同一算法）
-    var z = days + 719_468
+    val z = days + 719_468
     val era = (if (z >= 0) z else z - 146_096) / 146_097
     val doe = z - era * 146_097
     val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
@@ -75,18 +108,28 @@ actual fun currentDateParts(): DateParts {
     val d = doy - (153 * mp + 2) / 5 + 1
     val m = if (mp < 10) mp + 3 else mp - 9
     val year = if (m <= 2) y + 1 else y
-    // secondsOfDay 仅用于保持算法完整性（当前只返回日期）
-    val _unused = secondsOfDay
     return DateParts(year = year.toInt(), month = m.toInt(), day = d.toInt())
 }
 
 // ---------------- 图片 ----------------
 
-actual fun platformReadFileBytes(path: String): ByteArray? = null
+actual fun platformReadFileBytes(path: String): ByteArray? = runCatching {
+    if (path.isBlank()) return@runCatching null
+    val file = Path(path)
+    if (SystemFileSystem.metadataOrNull(file)?.isRegularFile != true) return@runCatching null
+    SystemFileSystem.source(file).buffered().use { it.readByteArray() }
+}.getOrNull()
 
-actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = null
+actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
+    if (bytes.isEmpty()) return@runCatching null
+    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+}.getOrNull()
 
-actual fun encodeImageBitmapToJpeg(image: ImageBitmap, quality: Int): ByteArray? = null
+actual fun encodeImageBitmapToJpeg(image: ImageBitmap, quality: Int): ByteArray? = runCatching {
+    Image.makeFromBitmap(image.asSkiaBitmap())
+        .encodeToData(EncodedImageFormat.JPEG, quality.coerceIn(0, 100))
+        ?.bytes
+}.getOrNull()
 
 // ---------------- UI 平台能力 ----------------
 
@@ -100,12 +143,21 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 
 @Composable
 actual fun KeepScreenOn(enable: Boolean) {
-    // PLATFORM(ohos): TODO 使用 @ohos.window 的 setWindowKeepScreenOn
+    DisposableEffect(enable) {
+        OhosSystemBridge.send(OhosSystemCommand(op = "keepScreenOn", enabled = enable))
+        onDispose {
+            if (enable) {
+                OhosSystemBridge.send(OhosSystemCommand(op = "keepScreenOn", enabled = false))
+            }
+        }
+    }
 }
 
 @Composable
-actual fun PlatformEdgeToEdge(light: Boolean) {
-    // PLATFORM(ohos): 鸿蒙默认全屏窗口，无需 edge-to-edge
+actual fun PlatformEdgeToEdge(light: Boolean, navigationLight: Boolean) {
+    LaunchedEffect(light, navigationLight) {
+        OhosSystemBridge.send(OhosSystemCommand(op = "systemBarStyle", enabled = light, navigationLight = navigationLight))
+    }
 }
 
 @Composable
@@ -126,5 +178,5 @@ actual fun rememberNotificationPermissionState(): PermissionState = GrantedPermi
 actual fun rememberAllFilesPermissionState(): PermissionState = GrantedPermissionState
 
 actual fun exitApplication() {
-    // PLATFORM(ohos): TODO 通过 @ohos.app.ability.common 的 AbilityContext.terminateSelf()
+    OhosSystemBridge.send(OhosSystemCommand(op = "exitApp"))
 }

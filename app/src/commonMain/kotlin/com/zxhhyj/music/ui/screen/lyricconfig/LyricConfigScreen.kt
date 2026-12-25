@@ -1,5 +1,6 @@
 package com.zxhhyj.music.ui.screen.lyricconfig
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.settings.SettingsController
 
 import androidx.compose.foundation.background
@@ -10,13 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -72,7 +74,7 @@ fun LyricConfigScreen() {
         var currentLyricShowType by rememberSaveable {
             mutableStateOf(LyricConfigTabs.DEFAULT)
         }
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier
                 .fillMaxSize(),
             contentPadding = insets
@@ -102,14 +104,15 @@ fun LyricConfigScreen() {
                                         vertical = StarTheme.sizes.itemVerticalPadding
                                     ),
                                     lyric = defaultLyric,
-                                    liveTime = 10,
+                                    liveTime = remember { mutableIntStateOf(10) },
                                     translation = SettingsController.EnableLyricsTranslation
                                 ) {}
                             }
 
                             LyricConfigTabs.NOW_PLAYING -> {
                                 //这里参数与播放界面的歌词要保持一致
-                                val liveTime by PlayerManager.progress.collectAsState()
+                                val liveTime = PlayerManager.progress.collectAsState()
+                                val paused by PlayerManager.pause.collectAsState()
                                 Lyric(
                                     modifier = Modifier
                                         .fillMaxSize(),
@@ -119,7 +122,8 @@ fun LyricConfigScreen() {
                                     ),
                                     lyric = currentSong?.lyric,
                                     liveTime = liveTime,
-                                    translation = SettingsController.EnableLyricsTranslation
+                                    translation = SettingsController.EnableLyricsTranslation,
+                                    paused = paused,
                                 ) {}
                             }
                         }

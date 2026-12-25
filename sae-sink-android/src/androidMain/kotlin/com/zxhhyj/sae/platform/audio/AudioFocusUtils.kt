@@ -28,13 +28,14 @@ class AudioFocusUtils(
         mAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    mListener.onLoss()
                     mLossTransient = false
                     mLossTransientCanDuck = false
+                    mListener.onLoss()
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                     mLossTransient = true
+                    mLossTransientCanDuck = false
                     mListener.onLossTransient()
                 }
 
@@ -44,38 +45,50 @@ class AudioFocusUtils(
                 }
 
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    mListener.onGain(mLossTransient, mLossTransientCanDuck)
+                    val hadLossTransient = mLossTransient
+                    val hadLossTransientCanDuck = mLossTransientCanDuck
                     mLossTransient = false
                     mLossTransientCanDuck = false
+                    mListener.onGain(hadLossTransient, hadLossTransientCanDuck)
                 }
             }
         }
     }
 
-    fun requestAudioFocus(streamType: Int, durationHint: Int): Int {
+    fun requestAudioFocus(
+        durationHint: Int = AudioManager.AUDIOFOCUS_GAIN,
+        legacyStreamType: Int = AudioManager.STREAM_MUSIC,
+    ): Int {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            requestAudioFocusAPI26(streamType, durationHint)
-        } else mAudioManager.requestAudioFocus(
-            mAudioFocusChangeListener,
-            streamType,
-            durationHint
-        )
+            requestAudioFocusAPI26(durationHint)
+        } else {
+            mAudioManager.requestAudioFocus(
+                mAudioFocusChangeListener,
+                legacyStreamType,
+                durationHint,
+            )
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun requestAudioFocusAPI26(streamType: Int, durationHint: Int): Int {
-        mAudioFocusRequest = AudioFocusRequest.Builder(durationHint)
+    private fun requestAudioFocusAPI26(durationHint: Int): Int {
+        val request = AudioFocusRequest.Builder(durationHint)
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setLegacyStreamType(streamType)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
+            .setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener(mAudioFocusChangeListener!!)
             .build()
-        return mAudioManager.requestAudioFocus(mAudioFocusRequest!!)
+        mAudioFocusRequest = request
+        return mAudioManager.requestAudioFocus(request)
     }
 
     fun abandonAudioFocus() {
+        mLossTransient = false
+        mLossTransientCanDuck = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             abandonAudioFocusAPI26()
             return

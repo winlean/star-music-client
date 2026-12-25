@@ -4,6 +4,7 @@ import com.zxhhyj.sae.data.media.provider.LocalStoreCapability
 import com.zxhhyj.sae.data.media.provider.local.LocalMediaStore
 import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
 import com.zxhhyj.sae.domain.model.media.MediaItem
+import com.zxhhyj.sae.domain.model.media.embeddedLyricsOrNull
 import com.zxhhyj.sae.domain.model.media.toMediaItem
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.sae.platform.MediaImportRollback
@@ -17,6 +18,15 @@ class MediaLibraryLocalMediaStore(
     override val capabilities: Set<LocalStoreCapability> get() = library.localStoreCapabilities
 
     override suspend fun scan(): List<MediaItem> = library.scanSongs().map { it.toLocalItem() }
+
+    override suspend fun scan(previousItems: Map<String, MediaItem>, fullRescan: Boolean): List<MediaItem> {
+        val previousSongs = if (fullRescan || previousItems.isEmpty()) {
+            emptyMap()
+        } else {
+            previousItems.mapValues { (_, item) -> item.toPreviousSongBean() }
+        }
+        return library.scanSongs(previousSongs, fullRescan).map { it.toLocalItem() }
+    }
 
     override suspend fun read(itemKey: String): MediaItem? =
         library.readSong(itemKey, id = null)?.toLocalItem()
@@ -48,5 +58,26 @@ class MediaLibraryLocalMediaStore(
     private fun SongBean.toLocalItem(): MediaItem = toMediaItem(
         sourceId = this@MediaLibraryLocalMediaStore.sourceId,
         parentKey = library.parentPath(data),
+    )
+
+    private fun MediaItem.toPreviousSongBean(): SongBean = SongBean(
+        coverUrl = artworkKey,
+        albumName = audio?.album,
+        artistName = audio?.artist,
+        duration = audio?.durationMs?.div(1000L),
+        data = ref.itemKey,
+        dateModified = modifiedAtEpochMs,
+        songName = audio?.title ?: name,
+        size = sizeBytes,
+        id = null,
+        bitrate = audio?.bitrateKbps,
+        samplingRate = audio?.sampleRateHz,
+        lyric = extraJson.embeddedLyricsOrNull(),
+        channels = audio?.channels ?: 0,
+        encoder = null,
+        genre = audio?.genre,
+        bitDepth = audio?.bitDepth,
+        sourceId = ref.sourceId,
+        mimeType = mimeType,
     )
 }

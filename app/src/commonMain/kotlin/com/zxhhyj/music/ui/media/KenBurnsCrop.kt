@@ -2,7 +2,8 @@ package com.zxhhyj.music.ui.media
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,25 +11,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.toSize
-import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.round
 import kotlin.random.Random
 
 /**
- * KenBurnsView 的逐帧等价实现：按参考库的随机裁切矩形算法生成源/目标矩形，线性插值。
- * 每帧只更新 graphicsLayer 的缩放和位移，让 150px 的模糊封面由渲染层变换，而不是在 Canvas 里重采样整屏。
- * Frame-equivalent KenBurnsView; only the graphicsLayer transform changes per frame instead of resampling
- * the full-screen image on a Canvas.
+ * KenBurnsView 的平滑实现：按随机裁切矩形线性插值，每帧只更新 graphicsLayer 的缩放与位移。
+ * 窗口尺寸变化时保持当前焦点与缩放比例连续重投影，不重启帧循环也不重新随机跳转，
+ * 并在绘制层按覆盖比例（cover）钳制边界，避免缩放窗口时背景闪烁、跳切或露边。
  */
 @Composable
 internal fun KenBurnsCrop(
@@ -36,27 +38,33 @@ internal fun KenBurnsCrop(
     modifier: Modifier = Modifier,
     paused: Boolean,
 ) {
-    var viewport by remember { mutableStateOf(Size.Zero) }
     val motion = remember(bitmap) { KenBurnsMotion(bitmap.width, bitmap.height) }
+    var viewport by remember { mutableStateOf(Size.Zero) }
     var crop by remember(bitmap) { mutableStateOf(motion.initialCrop()) }
 
-    LaunchedEffect(paused, viewport, bitmap) {
-        if (paused || viewport.width <= 0f || viewport.height <= 0f) return@LaunchedEffect
-        motion.ensure(viewport)
+    LaunchedEffect(paused, bitmap) {
+        if (paused) return@LaunchedEffect
         var lastNanos = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
                 val elapsed = (now - lastNanos) / 1_000_000L
                 lastNanos = now
-                motion.advance(elapsed)
-                crop = motion.currentCrop()
+                if (motion.hasViewport) {
+                    motion.advance(elapsed)
+                    crop = motion.currentCrop()
+                }
             }
         }
     }
 
     Box(
         modifier = modifier
-            .onSizeChanged { viewport = it.toSize() }
+            .onSizeChanged { intSize ->
+                val nextSize = intSize.toSize()
+                viewport = nextSize
+                motion.updateViewport(nextSize)
+                crop = motion.currentCrop()
+            }
             .clipToBounds(),
     ) {
         val density = LocalDensity.current
@@ -67,67 +75,80 @@ internal fun KenBurnsCrop(
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
-                .requiredSize(bitmapWidth, bitmapHeight)
+                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                .size(bitmapWidth, bitmapHeight)
                 .graphicsLayer {
                     val current = crop
-                    if (current.width <= 0f || current.height <= 0f) return@graphicsLayer
-                    val scale = minOf(viewport.width / current.width, viewport.height / current.height)
-                    scaleX = scale
-                    scaleY = scale
+                    val viewWidth = viewport.width
+                    val viewHeight = viewport.height
+                    if (current.width <= 0f || current.height <= 0f || viewWidth <= 0f || viewHeight <= 0f) {
+                        return@graphicsLayer
+                    }
+                    // 使用外层 Box 的 viewport 尺寸（而非 Image 自身 requiredSize）计算 cover 缩放并钳制边界，任意帧都不露边。
+                    val minCoverScale = maxOf(viewWidth / bitmap.width, viewHeight / bitmap.height)
+                    val cropScale = maxOf(viewWidth / current.width, viewHeight / current.height)
+                    val finalScale = maxOf(cropScale, minCoverScale)
+                    val drawnWidth = bitmap.width * finalScale
+                    val drawnHeight = bitmap.height * finalScale
+                    scaleX = finalScale
+                    scaleY = finalScale
                     transformOrigin = TransformOrigin(0f, 0f)
-                    translationX = -current.left * scale
-                    translationY = -current.top * scale
+                    translationX = (viewWidth / 2f - current.centerX * finalScale)
+                        .coerceIn(viewWidth - drawnWidth, 0f)
+                    translationY = (viewHeight / 2f - current.centerY * finalScale)
+                        .coerceIn(viewHeight - drawnHeight, 0f)
                 },
         )
     }
 }
 
-private data class Crop(val left: Float, val top: Float, val width: Float, val height: Float) {
+internal data class Crop(val left: Float, val top: Float, val width: Float, val height: Float) {
     val centerX: Float get() = left + width / 2f
     val centerY: Float get() = top + height / 2f
 }
 
-private class KenBurnsMotion(
+internal class KenBurnsMotion(
     private val drawableWidth: Int,
     private val drawableHeight: Int,
+    private val random: Random = Random.Default,
 ) {
     private var viewport = Size.Zero
     private var source = Crop(0f, 0f, drawableWidth.toFloat(), drawableHeight.toFloat())
     private var target = source
     private var elapsedMs = 0L
     private var initialized = false
-    private val random = Random.Default
+
+    val hasViewport: Boolean get() = initialized && viewport.width > 0f && viewport.height > 0f
 
     fun initialCrop(): Crop = Crop(0f, 0f, drawableWidth.toFloat(), drawableHeight.toFloat())
 
-    fun ensure(viewport: Size) {
-        if (viewport.width <= 0f || viewport.height <= 0f) return
+    /**
+     * 更新视口尺寸而不打断动画：保留当前 source / target 的中心点与缩放系数，
+     * 仅按新宽高比重新适配裁切框并钳制在图片边界内，消除拖拽改窗时的随机跳切。
+     */
+    fun updateViewport(nextViewport: Size) {
+        if (nextViewport.width <= 0f || nextViewport.height <= 0f) return
         if (!initialized) {
-            reset(viewport)
+            viewport = nextViewport
+            elapsedMs = 0L
+            source = randomCrop()
+            target = randomCrop()
+            initialized = true
             return
         }
-        if (this.viewport == viewport) return
-        // RandomTransitionGenerator：只有宽高比变化时重新选源矩形，否则从上一段目标矩形继续。
-        val previousTarget = target
-        this.viewport = viewport
-        elapsedMs = 0
-        source = if (sameAspectRatio(previousTarget, viewport)) previousTarget else randomCrop()
-        target = randomCrop()
-    }
-
-    fun reset(viewport: Size) {
-        this.viewport = viewport
-        elapsedMs = 0
-        source = randomCrop()
-        target = randomCrop()
-        initialized = true
+        if (viewport == nextViewport) return
+        val previousMax = maxCropSize(viewport)
+        viewport = nextViewport
+        val nextMax = maxCropSize(viewport)
+        source = refitCrop(source, previousMax, nextMax)
+        target = refitCrop(target, previousMax, nextMax)
     }
 
     fun advance(deltaMs: Long) {
-        if (!initialized) return
+        if (!initialized || deltaMs <= 0L) return
         elapsedMs += deltaMs
         if (elapsedMs >= TRANSITION_MS) {
-            elapsedMs = 0
+            elapsedMs = 0L
             source = target
             target = randomCrop()
         }
@@ -135,26 +156,51 @@ private class KenBurnsMotion(
 
     fun currentCrop(): Crop {
         if (!initialized) return initialCrop()
-        val interpolation = (elapsedMs.toFloat() / TRANSITION_MS).coerceIn(0f, 1f)
+        val linear = (elapsedMs.toFloat() / TRANSITION_MS).coerceIn(0f, 1f)
+        // 余弦 S 曲线缓动：起止速度为 0，模拟真实镜头缓缓推进、柔和换向，消除匀速折返的机械感。
+        val interpolation = (0.5 - 0.5 * cos(PI * linear)).toFloat()
         val width = source.width + (target.width - source.width) * interpolation
         val height = source.height + (target.height - source.height) * interpolation
         val centerX = source.centerX + (target.centerX - source.centerX) * interpolation
         val centerY = source.centerY + (target.centerY - source.centerY) * interpolation
-        return Crop(centerX - width / 2f, centerY - height / 2f, width, height)
+        return clampedCrop(centerX, centerY, width, height)
+    }
+
+    private fun refitCrop(crop: Crop, previousMax: Pair<Float, Float>, nextMax: Pair<Float, Float>): Crop {
+        val factor = maxOf(
+            if (previousMax.first > 0f) crop.width / previousMax.first else 1f,
+            if (previousMax.second > 0f) crop.height / previousMax.second else 1f,
+        ).coerceIn(MIN_RECT_FACTOR, 1f)
+        return clampedCrop(
+            centerX = crop.centerX,
+            centerY = crop.centerY,
+            width = factor * nextMax.first,
+            height = factor * nextMax.second,
+        )
+    }
+
+    private fun clampedCrop(centerX: Float, centerY: Float, width: Float, height: Float): Crop {
+        val safeWidth = width.coerceIn(1f, drawableWidth.toFloat())
+        val safeHeight = height.coerceIn(1f, drawableHeight.toFloat())
+        val maxLeft = (drawableWidth - safeWidth).coerceAtLeast(0f)
+        val maxTop = (drawableHeight - safeHeight).coerceAtLeast(0f)
+        val left = (centerX - safeWidth / 2f).coerceIn(0f, maxLeft)
+        val top = (centerY - safeHeight / 2f).coerceIn(0f, maxTop)
+        return Crop(left, top, safeWidth, safeHeight)
+    }
+
+    private fun maxCropSize(size: Size): Pair<Float, Float> {
+        val drawableRatio = drawableWidth.toFloat() / drawableHeight
+        val viewportRatio = if (size.height > 0f) size.width / size.height else 1f
+        return if (drawableRatio > viewportRatio) {
+            ((drawableHeight / size.height) * size.width) to drawableHeight.toFloat()
+        } else {
+            drawableWidth.toFloat() to ((drawableWidth / size.width) * size.height)
+        }
     }
 
     private fun randomCrop(): Crop {
-        val drawableRatio = drawableWidth.toFloat() / drawableHeight
-        val viewportRatio = if (viewport.height > 0f) viewport.width / viewport.height else 1f
-        val maxCropWidth: Float
-        val maxCropHeight: Float
-        if (drawableRatio > viewportRatio) {
-            maxCropWidth = (drawableHeight / viewport.height) * viewport.width
-            maxCropHeight = drawableHeight.toFloat()
-        } else {
-            maxCropWidth = drawableWidth.toFloat()
-            maxCropHeight = (drawableWidth / viewport.width) * viewport.height
-        }
+        val (maxCropWidth, maxCropHeight) = maxCropSize(viewport)
         val randomValue = round(random.nextFloat() * 100f) / 100f
         val factor = MIN_RECT_FACTOR + (1f - MIN_RECT_FACTOR) * randomValue
         val width = factor * maxCropWidth
@@ -166,16 +212,8 @@ private class KenBurnsMotion(
         return Crop(left.toFloat(), top.toFloat(), width, height)
     }
 
-    private fun sameAspectRatio(rect: Crop, viewport: Size): Boolean {
-        val rectRatio = rect.width / rect.height
-        val viewportRatio = viewport.width / viewport.height
-        return abs(truncate(rectRatio) - truncate(viewportRatio)) <= 0.01f
-    }
-
-    private fun truncate(value: Float): Float = round(value * 1000f) / 1000f
-
     private companion object {
-        const val TRANSITION_MS = 3000L
+        const val TRANSITION_MS = 6500L
         const val MIN_RECT_FACTOR = 0.75f
     }
 }

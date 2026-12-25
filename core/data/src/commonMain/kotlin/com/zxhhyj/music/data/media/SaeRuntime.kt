@@ -12,6 +12,7 @@ import com.zxhhyj.sae.platform.MusicPlayer
 import com.zxhhyj.sae.platform.PlaybackHooks
 import com.zxhhyj.music.platform.PlatformLog
 import com.zxhhyj.music.platform.platformLocalStoreCapabilities
+import kotlin.concurrent.Volatile
 import com.zxhhyj.sae.data.media.DefaultMediaEngine
 import com.zxhhyj.sae.data.media.EngineLogger
 import com.zxhhyj.sae.data.media.MediaEngine
@@ -27,8 +28,20 @@ import com.zxhhyj.sae.data.media.MediaEngine
  * legacy index cleanup, logging, local-source protection) are injected as ports.
  */
 object SaeRuntime {
+    /** 音频焦点临时压低音量（Ducking）的线性倍率。 / Linear gain factor during transient ducking focus loss. */
+    const val AUDIO_DUCK_GAIN_FACTOR: Float = 0.25f
+
     /** App-owned callback ports; passed to its player, not shared by independent SAE instances. */
     val playbackHooks = PlaybackHooks()
+
+    /** 临时降音倍率（1.0 为正常，不修改用户保存的音量设置）。 / Transient duck multiplier without mutating saved volume. */
+    @Volatile
+    var audioDuckFactor: Float = 1f
+        private set
+
+    fun setAudioDucking(ducked: Boolean) {
+        audioDuckFactor = if (ducked) AUDIO_DUCK_GAIN_FACTOR else 1f
+    }
 
     val engine: StarAudioEngine by lazy {
         StarAudioEngine(

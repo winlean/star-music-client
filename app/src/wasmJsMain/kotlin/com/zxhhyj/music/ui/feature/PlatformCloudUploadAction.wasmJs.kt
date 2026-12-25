@@ -2,9 +2,6 @@
 
 package com.zxhhyj.music.ui.feature
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -13,31 +10,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.data.auth.MusicHttpResponse
 import com.zxhhyj.music.data.auth.StarMusicAuthRepository
 import com.zxhhyj.music.data.media.StarMusicCloudApi
 import com.zxhhyj.music.protocol.StarMusicApiPaths
 import com.zxhhyj.music.protocol.StarMusicMediaUrls
-import com.zxhhyj.music.resources.Res
-import com.zxhhyj.music.resources.cloud_upload_cancel
-import com.zxhhyj.music.resources.cloud_upload_cancelled
-import com.zxhhyj.music.resources.cloud_upload_cancelling
-import com.zxhhyj.music.resources.cloud_upload_completing
-import com.zxhhyj.music.resources.cloud_upload_failed
-import com.zxhhyj.music.resources.cloud_upload_invalid_file
-import com.zxhhyj.music.resources.cloud_upload_pick_mp3
-import com.zxhhyj.music.resources.cloud_upload_preparing
-import com.zxhhyj.music.resources.cloud_upload_refresh_failed
-import com.zxhhyj.music.resources.cloud_upload_success
-import com.zxhhyj.music.resources.cloud_upload_uploading
-import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.LinearProgressIndicator
-import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.basic.TextButton
-import com.zxhhyj.ui.theme.StarTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -45,14 +22,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
-
-private enum class UploadPhase {
-    Idle, Choosing, Preparing, Uploading, Completing, Cancelling, Success, Cancelled,
-    InvalidFile, Failed, RefreshFailed,
-}
 
 @Composable
 internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
@@ -62,7 +33,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
     key(owner, server, generation) {
         val scope = rememberCoroutineScope()
         val refresh by rememberUpdatedState(onUploaded)
-        var phase by remember { mutableStateOf(UploadPhase.Idle) }
+        var phase by remember { mutableStateOf(CloudUploadPhase.Idle) }
         var busy by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
         var fileName by remember { mutableStateOf("") }
@@ -79,7 +50,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
             if (cloudUploadInProgress || !sameAccount()) return
             // The file input must open synchronously in the browser's user-activation event.
             val picker = jsOpenMp3Picker()
-            phase = UploadPhase.Choosing
+            phase = CloudUploadPhase.Choosing
             busy = true
             cloudUploadInProgress = true
             fileName = ""
@@ -93,7 +64,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                     requireAccount()
                     when (jsPickerState(picker)) {
                         2 -> {
-                            phase = UploadPhase.Cancelled
+                            phase = CloudUploadPhase.Cancelled
                             return@launch
                         }
                         1 -> Unit
@@ -103,17 +74,17 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                     val sizeBytes = jsFileSize(picker).toLong()
                     val declaredType = audioContentTypeOf(fileName)
                     if (declaredType == null || sizeBytes <= 0L) {
-                        phase = UploadPhase.InvalidFile
+                        phase = CloudUploadPhase.InvalidFile
                         return@launch
                     }
                     currentCoroutineContext().ensureActive()
-                    phase = UploadPhase.Preparing
+                    phase = CloudUploadPhase.Preparing
                     StarMusicCloudApi.upload(server, generation, sizeBytes) { url, authorization ->
                         requireAccount()
                         currentCoroutineContext().ensureActive()
                         val legacy = url == server + StarMusicApiPaths.UPLOADS
                         require(legacy || StarMusicMediaUrls.isUploadUrl(server, url))
-                        phase = UploadPhase.Uploading
+                        phase = CloudUploadPhase.Uploading
                         val upload = jsStartRawPost(picker, url, server, authorization, legacy, declaredType)
                         try {
                             while (jsUploadState(upload) == 0) {
@@ -130,18 +101,18 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                     completed = true
                     currentCoroutineContext().ensureActive()
                     requireAccount()
-                    phase = UploadPhase.Completing
+                    phase = CloudUploadPhase.Completing
                     refresh()
                     requireAccount()
-                    phase = UploadPhase.Success
+                    phase = CloudUploadPhase.Success
                 } catch (e: CancellationException) {
-                    phase = if (completed) UploadPhase.RefreshFailed else UploadPhase.Cancelling
+                    phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Cancelling
                     throw e
                 } catch (_: Exception) {
-                    phase = if (completed) UploadPhase.RefreshFailed else UploadPhase.Failed
+                    phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Failed
                 } finally {
                     jsDisposePicker(picker)
-                    if (phase == UploadPhase.Cancelling) phase = UploadPhase.Cancelled
+                    if (phase == CloudUploadPhase.Cancelling) phase = CloudUploadPhase.Cancelled
                     busy = false
                     cloudUploadInProgress = false
                     job = null
@@ -149,65 +120,18 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !cloudUploadInProgress,
-                onClick = ::chooseFile,
-            ) {
-                Text(stringResource(Res.string.cloud_upload_pick_mp3))
-            }
-            if (busy && phase != UploadPhase.Choosing) {
-                LinearProgressIndicator()
-            }
-            if (busy && phase in cancellablePhases) {
-                TextButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        phase = UploadPhase.Cancelling
-                        job?.cancel()
-                    },
-                ) {
-                    Text(stringResource(Res.string.cloud_upload_cancel))
-                }
-            }
-            val message = when (phase) {
-                UploadPhase.Idle, UploadPhase.Choosing -> null
-                UploadPhase.Preparing -> stringResource(Res.string.cloud_upload_preparing)
-                UploadPhase.Uploading -> stringResource(Res.string.cloud_upload_uploading, fileName)
-                UploadPhase.Completing -> stringResource(Res.string.cloud_upload_completing)
-                UploadPhase.Cancelling -> stringResource(Res.string.cloud_upload_cancelling)
-                UploadPhase.Success -> stringResource(Res.string.cloud_upload_success)
-                UploadPhase.Cancelled -> stringResource(Res.string.cloud_upload_cancelled)
-                UploadPhase.InvalidFile -> stringResource(Res.string.cloud_upload_invalid_file)
-                UploadPhase.Failed -> stringResource(Res.string.cloud_upload_failed)
-                UploadPhase.RefreshFailed -> stringResource(Res.string.cloud_upload_refresh_failed)
-            }
-            if (message != null) {
-                Text(
-                    text = message,
-                    color = if (phase in errorPhases) StarTheme.colors.error else StarTheme.colors.onSurfaceVariant,
-                    style = StarTheme.typography.caption,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        CloudUploadActionUi(
+            phase = phase,
+            busy = busy,
+            fileName = fileName,
+            onStart = ::chooseFile,
+            onCancel = {
+                phase = CloudUploadPhase.Cancelling
+                job?.cancel()
+            },
+        )
     }
 }
-
-/** 扩展名到声明类型；不认识就返回 null，由界面提示不支持。 */
-internal fun audioContentTypeOf(fileName: String): String? = when {
-    fileName.endsWith(".mp3", ignoreCase = true) -> "audio/mpeg"
-    fileName.endsWith(".flac", ignoreCase = true) -> "audio/flac"
-    fileName.endsWith(".m4a", ignoreCase = true) -> "audio/mp4"
-    fileName.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-    fileName.endsWith(".wav", ignoreCase = true) || fileName.endsWith(".wave", ignoreCase = true) -> "audio/wav"
-    else -> null
-}
-
-private val cancellablePhases = setOf(UploadPhase.Choosing, UploadPhase.Preparing, UploadPhase.Uploading)
-private val errorPhases = setOf(UploadPhase.InvalidFile, UploadPhase.Failed, UploadPhase.RefreshFailed)
 
 @JsFun("""() => {
   const input = document.createElement('input');
@@ -247,6 +171,7 @@ private external fun jsFileName(h: JsAny): String
 @JsFun("(h) => h.file.size")
 private external fun jsFileSize(h: JsAny): Double
 
+// 浏览器大文件上传直接传 File.slice 给 fetch，避免把整首音频拷贝进 Wasm 线性内存；其余请求均走 Ktor。
 @JsFun("""(picker, url, server, authorization, legacy, contentType) => {
   const h = { state: 0, status: 0, body: '', controller: new AbortController() };
   try {

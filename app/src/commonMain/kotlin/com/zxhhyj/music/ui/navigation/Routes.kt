@@ -117,6 +117,14 @@ sealed class ScreenDestination : NavKey {
     @Serializable
     data object Downloads : ScreenDestination()
 
+    /** 音频设置 / Audio settings. */
+    @Serializable
+    data object Audio : ScreenDestination()
+
+    /** 音频输出信息：输出参数与支持的解码器 / Audio output info: output parameters and supported decoders. */
+    @Serializable
+    data object AudioOutput : ScreenDestination()
+
     /** 歌曲标签编辑独立页 / Standalone song tag editor. */
     @Serializable
     data class SongTagEdit(val songBean: SongBean) : ScreenDestination()
@@ -183,6 +191,18 @@ sealed class SheetDestination {
     /** 均衡器 Sheet；播放器不提供均衡器时不注册该路由。 / Equalizer sheet; not routable when the player has no equalizer. */
     @Serializable
     data object Equalizer : SheetDestination()
+
+    /** 输出采样率选择 Sheet（自动或指定采样率）。 / Output sample rate picker sheet (auto or fixed). */
+    @Serializable
+    data object OutputSampleRate : SheetDestination()
+
+    /** 重采样质量选择 Sheet。 / Resampler quality picker sheet. */
+    @Serializable
+    data object ResamplerQuality : SheetDestination()
+
+    /** 键盘快捷键说明 Sheet。 / Keyboard shortcuts legend sheet. */
+    @Serializable
+    data object KeyboardShortcuts : SheetDestination()
 }
 
 /** 首页标签目的地；首页标签栈最多只保留两个标签。 / Home-tab destinations; the home stack holds at most the two tabs. */

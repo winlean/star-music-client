@@ -31,6 +31,7 @@ internal interface PersistentDatabaseConnection {
  */
 class SharedDatabase(
     private val openConnection: suspend () -> SQLiteConnection,
+    private val onDatabaseOpened: suspend (ReadWriteDatabase) -> Unit = {},
 ) : DatabaseProvider {
 
     private val operationMutex = Mutex()
@@ -57,6 +58,7 @@ class SharedDatabase(
                 onCreate = {},
                 onClose = {},
             )
+            onDatabaseOpened(opened)
             persistentConnection = connection as? PersistentDatabaseConnection
             database = opened
             opened

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -22,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -101,25 +103,24 @@ actual fun KeepScreenOn(enable: Boolean) {
     }
 }
 
-/**
- * [PlatformEdgeToEdge] 的 Android 实现：等价于原 MainActivity / CrashActivity 里的
- * `enableEdgeToEdge(SystemBarStyle.light/dark(android.R.color.transparent))`。
- *
- * 说明：MainScreen / CrashActivity 自己会调用本函数，MainActivity 里不再重复调用。
- */
+/** 在 setContent 前完成窗口布局，避免首帧按非沉浸式尺寸测量。 */
+fun ComponentActivity.enableMusicEdgeToEdge() {
+    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    window.isNavigationBarContrastEnforced = false
+}
+
 @Composable
-actual fun PlatformEdgeToEdge(light: Boolean) {
-    val activity = LocalContext.current.findActivity() as? ComponentActivity ?: return
-    LaunchedEffect(activity, light) {
-        val systemBarStyle = if (light) {
-            SystemBarStyle.light(android.R.color.transparent, android.R.color.transparent)
-        } else {
-            SystemBarStyle.dark(android.R.color.transparent)
-        }
-        activity.enableEdgeToEdge(
-            statusBarStyle = systemBarStyle,
-            navigationBarStyle = systemBarStyle
-        )
+actual fun PlatformEdgeToEdge(light: Boolean, navigationLight: Boolean) {
+    val window = LocalContext.current.findActivity()?.window ?: return
+    val view = LocalView.current
+    DisposableEffect(window, view, light, navigationLight) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = navigationLight
+        onDispose { }
     }
 }
 
@@ -133,14 +134,19 @@ actual fun screenCornerRadius(): Dp {
     }
     val view = LocalView.current
     val density = LocalDensity.current
-    return remember(view, density) {
-        runCatching {
-            val radiusPx = view.rootWindowInsets
-                ?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
-                ?.radius ?: 0
-            with(density) { radiusPx.toDp() }
-        }.getOrDefault(NoCorner)
+    fun readCornerPx(): Int = runCatching {
+        view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+    }.getOrDefault(0)
+    var radiusPx by remember(view) { mutableStateOf(readCornerPx()) }
+    DisposableEffect(view) {
+        val listener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val updated = readCornerPx()
+            if (updated != radiusPx) radiusPx = updated
+        }
+        view.addOnLayoutChangeListener(listener)
+        onDispose { view.removeOnLayoutChangeListener(listener) }
     }
+    return with(density) { radiusPx.toDp() }
 }
 
 /**

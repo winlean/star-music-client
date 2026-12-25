@@ -1,9 +1,8 @@
 package com.zxhhyj.music.ui.dialog
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,22 +12,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.zxhhyj.music.platform.PlatformBackHandler
+import com.zxhhyj.music.ui.component.MusicScrollableColumn
+import com.zxhhyj.music.ui.component.PageSheet
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.close
 import com.zxhhyj.music.resources.ic_material_clear
@@ -36,9 +31,7 @@ import com.zxhhyj.music.resources.media_add_music
 import com.zxhhyj.music.resources.media_add_music_heading
 import com.zxhhyj.music.resources.media_add_music_subheading
 import com.zxhhyj.ui.basic.AppCard
-import com.zxhhyj.ui.basic.BottomSheetProperties
 import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.SheetHost
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.theme.StarTheme
 import org.jetbrains.compose.resources.DrawableResource
@@ -55,41 +48,15 @@ data class AddMediaSourceOption(
     val onClick: () -> Unit,
 )
 
-/**
- * 添加音乐：真正的底部 Sheet。
- *
- * 动画、遮罩和拖拽关闭由 [SheetHost] 统一处理，返回键在这里补；这里只放内容。不再用 Dialog
- * 把页面搬进独立窗口，否则会叠加平台 Dialog 自带的缩放/淡入动画。
- * The add-music bottom sheet. [SheetHost] owns the slide, scrim and drag-to-dismiss; this composable
- * adds the platform back handler and content. Using a Dialog would add the platform dialog scale/fade
- * transition on top of the sheet animation.
- */
+/** 添加音乐的菜单由窗口绘制，页面持有选项和关闭状态。 */
 @Composable
 fun AddMediaSourceSheet(
     visible: Boolean,
     options: List<AddMediaSourceOption>,
     onDismiss: () -> Unit,
 ) {
-    // SheetHost 不碰平台返回键；Android/OHOS 上用返回键关闭，Web 端是 no-op。
-    // SheetHost does not own the platform back gesture; close on back on Android/OHOS (no-op on web).
-    PlatformBackHandler(enabled = visible, onBack = onDismiss)
-    // SheetHost 用 item 的相等性驱动过渡；Unit 是稳定值，最新 options 通过 rememberUpdatedState 读取，
-    // 避免每次重组的列表/回调新实例让过渡重新开始。
-    // SheetHost keys its transition on item equality. Unit is stable; latest options are read through
-    // rememberUpdatedState so rebuilt lists/callbacks do not restart the transition.
-    val currentOptions by rememberUpdatedState(options)
-    SheetHost(
-        item = if (visible) Unit else null,
-        itemKey = { "add-media-source" },
-        onDismissRequest = { onDismiss() },
-        closeLabel = stringResource(Res.string.close),
-        properties = BottomSheetProperties(
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-            skipHalfExpanded = true,
-        ),
-        sheetLayoutModifier = Modifier.fillMaxWidth(),
-    ) {
-        AddMediaSourceSheetContent(options = currentOptions, onDismiss = onDismiss)
+    PageSheet("add-media-source", visible, onDismiss) {
+        AddMediaSourceSheetContent(options = options, onDismiss = onDismiss)
     }
 }
 
@@ -98,11 +65,7 @@ private fun AddMediaSourceSheetContent(
     options: List<AddMediaSourceOption>,
     onDismiss: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         // 顶部把手只是视觉提示；拖拽手势由 SheetHost 统一处理。
         // The handle is visual only; SheetHost owns the drag gesture.
         Box(
@@ -146,12 +109,13 @@ private fun AddMediaSourceSheetContent(
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = StarTheme.spacing.lg)
-                .padding(bottom = StarTheme.spacing.xxl),
+        MusicScrollableColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = StarTheme.spacing.lg,
+                end = StarTheme.spacing.lg,
+                bottom = StarTheme.spacing.xxl,
+            ),
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs)) {

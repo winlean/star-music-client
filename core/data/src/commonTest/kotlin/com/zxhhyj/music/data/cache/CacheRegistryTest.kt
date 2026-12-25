@@ -83,7 +83,7 @@ class CacheRegistryTest {
         )
         resource.refresh { Payload(1) }
 
-        resource.refresh(force = true, shouldCache = { it.value == 2 }) { Payload(2) }
+        resource.refresh(force = true, shouldCache = { it.value != 2 }) { Payload(2) }
         assertEquals(Payload(1), resource.peek()?.value)
     }
 }

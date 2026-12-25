@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import { existsSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { delimiter, dirname, join, resolve } from 'path';
+import { resolveAppVersion } from './app-version';
 
 /**
  * DevEco 的 Run/assembleHap 原本不会构建 Kotlin/Native，而是直接打包 entry/libs。
@@ -55,7 +56,17 @@ async function publish(repository: string, mode: string): Promise<void> {
     const variant = mode === 'debug' ? 'Debug' : 'Release';
     const task = `:publish${variant}BinariesToHarmonyApp`;
     const env = buildEnvironment(repository);
-    const args = ['-p', 'app-ohos', '-PharmonyAppPath=.', task, '--console=plain', '--no-daemon', '--no-watch-fs'];
+    const version = resolveAppVersion(repository);
+    const args = [
+        '-p', 'app-ohos',
+        '-PharmonyAppPath=.',
+        `-PappVersionName=${version.versionName}`,
+        `-PappVersionCode=${version.versionCode}`,
+        task,
+        '--console=plain',
+        '--no-daemon',
+        '--no-watch-fs',
+    ];
     if (env.STAR_MUSIC_OHOS_GRADLE_OFFLINE === '1') {
         args.push('--offline');
     }

@@ -1,7 +1,9 @@
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose';
-import { MainArkUIViewController, StarMediaBridge } from 'libentry.so';
+import { MainArkUIViewController, StarIapBridge, StarMediaBridge, StarSystemBridge } from 'libentry.so';
 import { common } from '@kit.AbilityKit';
+import { IapBridge } from '../iap/IapBridge';
 import { LocalMediaBridge } from '../localmedia/LocalMediaBridge';
+import { getOrCreateSystemBridge, SystemBridge } from '../system/SystemBridge';
 import hilog from '@ohos.hilog';
 
 const DOMAIN: number = 0x0001;
@@ -12,6 +14,8 @@ const TAG: string = 'StarMusic';
 struct Index {
   private controller: ArkUIViewController | undefined = undefined;
   private mediaBridge: LocalMediaBridge | undefined = undefined;
+  private systemBridge: SystemBridge | undefined = undefined;
+  private iapBridge: IapBridge | undefined = undefined;
   @State errorMessage: string = '';
 
   aboutToAppear(): void {
@@ -25,6 +29,10 @@ struct Index {
       }
       // 本地媒体选择器由 ArkTS 持有系统能力，Kotlin 通过 napi 回调请求它。
       this.registerMediaBridge();
+      // 系统能力与 AVSession 播控由单例桥接持有，生命周期对齐 EntryAbility。
+      this.registerSystemBridge();
+      // 华为 IAP 支付由 ArkTS 持有 UIAbilityContext，Kotlin 通过 napi 发起请求。
+      this.registerIapBridge();
     } catch (e) {
       // 原生库没加载成功时这里会抛异常；静默失败只会看到白屏，所以必须打日志 + 兜底文案
       this.errorMessage = 'Exception creating compose controller: ' + JSON.stringify(e);
@@ -33,7 +41,10 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.mediaBridge?.dispose();
     this.mediaBridge = undefined;
+    this.iapBridge?.dispose();
+    this.iapBridge = undefined;
   }
 
   private registerMediaBridge(): void {
@@ -48,15 +59,36 @@ struct Index {
     }
   }
 
+  private registerSystemBridge(): void {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      this.systemBridge = getOrCreateSystemBridge(context);
+      StarSystemBridge(this.systemBridge);
+      hilog.info(DOMAIN, TAG, 'system bridge registered');
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'System bridge registration failed: ' + JSON.stringify(e));
+    }
+  }
+
+  private registerIapBridge(): void {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      this.iapBridge = new IapBridge(context);
+      StarIapBridge(this.iapBridge);
+      hilog.info(DOMAIN, TAG, 'iap bridge registered');
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'IAP bridge registration failed: ' + JSON.stringify(e));
+    }
+  }
+
   build() {
     Column() {
       if (this.controller) {
         Compose({
           controller: this.controller,
           libraryName: 'entry',
-          onBackPressed: () => {
-            return this.controller?.onBackPress() ?? false;
-          }
+          // Compose 未消费时交还系统，避免重新进入同一个 controller。
+          onBackPressed: () => false
         })
       } else {
         Text(this.errorMessage)
@@ -77,7 +109,7 @@ struct Index {
     this.controller?.onPageHide();
   }
 
-  onBackPressed(): boolean {
-    return this.controller ? this.controller.onBackPress() : false;
+  onBackPress(): boolean {
+    return this.controller?.onBackPress() ?? false;
   }
 }

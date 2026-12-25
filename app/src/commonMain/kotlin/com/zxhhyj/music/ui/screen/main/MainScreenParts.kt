@@ -1,12 +1,11 @@
 package com.zxhhyj.music.ui.screen.main
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,16 +25,17 @@ import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.shapes.RoundedRectangle
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.music.domain.playback.PlayerManager
-import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_pause
 import com.zxhhyj.music.resources.ic_play
@@ -69,12 +71,8 @@ internal fun MainPlayerBar(
 ) {
     AnimatedVisibility(
         visible = visible && windowSize.isCompact,
-        enter = if (SettingsController.EnableLinkUI) EnterTransition.None else expandVertically(
-            MediaControllerAnimation
-        ),
-        exit = if (SettingsController.EnableLinkUI) ExitTransition.None else shrinkVertically(
-            MediaControllerAnimation
-        ),
+        enter = expandVertically(MediaControllerAnimation),
+        exit = shrinkVertically(MediaControllerAnimation),
     ) {
         CompactPlayerBar(
             panelController = panelController,
@@ -83,12 +81,8 @@ internal fun MainPlayerBar(
     }
     AnimatedVisibility(
         visible = visible && !windowSize.isCompact,
-        enter = if (SettingsController.EnableLinkUI) EnterTransition.None else expandVertically(
-            MediaControllerAnimation
-        ),
-        exit = if (SettingsController.EnableLinkUI) ExitTransition.None else shrinkVertically(
-            MediaControllerAnimation
-        ),
+        enter = expandVertically(MediaControllerAnimation),
+        exit = shrinkVertically(MediaControllerAnimation),
     ) {
         AdaptiveMediaController(
             compact = false,
@@ -110,21 +104,23 @@ internal fun MainBottomNavigation(
 ) {
     val compactEntries = entries.filter { it.compactOrder != null && it.isVisible() }.sortedBy { it.compactOrder }
     val keepCompactBar = compactEntries.any { it.keepsCompactBarOnScreen && it.isSelected(currentScreen, currentHome) }
-    val animated = navigator != null && !SettingsController.EnableLinkUI
-    AnimatedContent(
-        targetState = windowSize.isCompact && compactEntries.isNotEmpty() && (!canPop || keepCompactBar),
-        transitionSpec = {
-            (if (!animated) EnterTransition.None else expandVertically(
-                MediaControllerAnimation
-            )).togetherWith(
-                if (!animated) ExitTransition.None else shrinkVertically(
-                    MediaControllerAnimation
-                )
-            ).using(null)
-        },
-        label = "NavigationBar"
-    ) { target ->
-        if (target) {
+    val animated = navigator != null
+    val barVisible = windowSize.isCompact && compactEntries.isNotEmpty() && (!canPop || keepCompactBar)
+    val visibility = remember { MutableTransitionState(barVisible) }
+    visibility.targetState = barVisible
+    // 无迷你播放器时，动画中的导航栏覆盖在页面底部，避免正文逐帧跟着改变高度。
+    val overlay = !playerVisible && !visibility.isIdle
+    AnimatedVisibility(
+        visibleState = visibility,
+        modifier = if (overlay) Modifier.layout { measurable, constraints ->
+            val bar = measurable.measure(constraints)
+            layout(bar.width, 0) { bar.placeRelative(0, -bar.height) }
+        } else Modifier,
+        enter = if (animated) expandVertically(MediaControllerAnimation) else EnterTransition.None,
+        exit = if (animated) shrinkVertically(MediaControllerAnimation) else ExitTransition.None,
+        label = "NavigationBar",
+    ) {
+        Box {
             HorizontalNavigationBar(
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -149,18 +145,15 @@ internal fun MainBottomNavigation(
                     )
                 }
             }
-        }
-        if (!playerVisible) {
-            AppDivider(modifier = Modifier.fillMaxWidth())
+            if (!playerVisible) AppDivider(modifier = Modifier.fillMaxWidth())
         }
     }
-    Box(
+    Spacer(
         modifier = Modifier
             .fillMaxWidth()
-            .background(StarTheme.colors.surface)
-            .clickable(false) { }) {
-        Spacer(modifier = Modifier.navigationBarsPadding())
-    }
+            .background(if (barVisible || playerVisible) StarTheme.colors.surface else StarTheme.colors.background)
+            .windowInsetsBottomHeight(WindowInsets.safeDrawing),
+    )
 }
 
 /** 窄屏迷你播放条：整条点击展开播放层，内部按钮消费自己的点击。 / Compact mini-player: the whole bar expands the player, inner buttons consume their own taps. */
@@ -196,27 +189,15 @@ private fun CompactPlayerBar(
             backgroundColor = StarTheme.colors.background,
             elevation = elevation
         ) {
-            when (SettingsController.EnableLinkUI) {
-                true -> {
-                    Box(modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .height(controlBarHeight)
-                        .background(Color.DarkGray))
-                }
-
-                false -> {
-                    AlbumMotionBlur(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .height(controlBarHeight)
-                            .background(Color.DarkGray),
-                        albumUrl = currentSong?.coverUrl,
-                        paused = panelController.panelState != PanelState.COLLAPSED
-                    )
-                }
-            }
+            AlbumMotionBlur(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .height(controlBarHeight)
+                    .background(Color.DarkGray),
+                albumUrl = currentSong?.coverUrl,
+                paused = panelController.panelState != PanelState.COLLAPSED
+            )
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import com.zxhhyj.music.resources.song_count
 import com.zxhhyj.music.resources.source_error_not_found
 import com.zxhhyj.music.resources.source_status_disabled
 import com.zxhhyj.music.resources.unknown
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.item.SongItem
@@ -121,7 +121,7 @@ fun PlayListCntScreen(
                 }
             }
         }) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             groupedRoundColumn(references.withIndex().toList(), key = { "${it.index}:${it.value.key}" }) { _, row ->
                 val (index, reference) = row

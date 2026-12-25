@@ -17,6 +17,8 @@ import com.zxhhyj.sae.domain.playback.PlaybackEngine
 import com.zxhhyj.sae.platform.Equalizer
 import com.zxhhyj.sae.platform.SpatialAudioControl
 import com.zxhhyj.sae.platform.audio.AudioCapabilities
+import com.zxhhyj.sae.platform.audio.AudioLevelSnapshot
+import com.zxhhyj.sae.platform.audio.AudioPipelineInfo
 import com.zxhhyj.music.platform.mediaDataSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,18 @@ object PlayerManager {
 
     /** 可选空间音效控制。/ Optional spatial-audio controls. */
     val spatialAudio: SpatialAudioControl? get() = engine.spatialAudio
+
+    /** 音频管线快照（输出参数、解码器能力）。/ Audio pipeline snapshot (output, decoder). */
+    fun audioPipelineInfo(): AudioPipelineInfo? = engine.audioPipelineInfo()
+
+    /** 实时输出电平快照（未播放或引擎不支持时为 null）。/ Live output level snapshot; null when idle or unsupported. */
+    fun audioLevel(): AudioLevelSnapshot? = engine.audioLevel()
+
+    /** 当前曲目的回放增益（dB；无标签或未加载时为 null）。/ Active track ReplayGain in dB; null if unavailable. */
+    fun activeReplayGainDb(): Float? = engine.activeReplayGainDb()
+
+    /** 输出参数设置变化后重新配置当前曲目。/ Reapplies output settings to the current track. */
+    fun reconfigureOutput() = engine.reconfigureOutput()
 
     val playMode: StateFlow<PlayMode> get() = engine.playMode
 

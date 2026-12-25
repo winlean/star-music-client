@@ -1,5 +1,6 @@
 package com.zxhhyj.sae.platform.audio
 
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
@@ -28,19 +29,35 @@ class LimiterEffect : PcmEffect {
     override val id: String = ID
     override val params: List<EffectParam> = descriptor.params
 
+    @Volatile
     override var enabled: Boolean = true
         set(value) {
-            field = value
             if (value) reset()
+            field = value
         }
 
+    @Volatile
     private var sampleRate: Int = 44_100
+
+    @Volatile
     private var channels: Int = 2
+
+    @Volatile
     private var ceilingDb: Float = -1f
+
+    @Volatile
     private var attackMs: Float = 1f
+
+    @Volatile
     private var releaseMs: Float = 50f
+
+    @Volatile
     private var gain: Float = 1f
+
+    @Volatile
     private var attackCoefficient: Float = 0f
+
+    @Volatile
     private var releaseCoefficient: Float = 0f
 
     override fun prepare(context: EffectContext) {
@@ -52,25 +69,31 @@ class LimiterEffect : PcmEffect {
 
     override fun process(buffer: FloatArray, frames: Int) {
         if (!enabled || frames <= 0) return
+        val localChannels = channels
+        if (localChannels <= 0) return
         val ceiling = 10f.pow(ceilingDb / 20f)
+        val localAttack = attackCoefficient
+        val localRelease = releaseCoefficient
+        var localGain = gain
 
         for (frame in 0 until frames) {
-            val base = frame * channels
+            val base = frame * localChannels
             var peak = 0f
-            for (channel in 0 until channels) {
+            for (channel in 0 until localChannels) {
                 val sample = abs(buffer[base + channel])
                 if (sample > peak) peak = sample
             }
 
             val target = if (peak > ceiling) ceiling / peak else 1f
-            val coefficient = if (target < gain) attackCoefficient else releaseCoefficient
-            gain += (target - gain) * coefficient
+            val coefficient = if (target < localGain) localAttack else localRelease
+            localGain += (target - localGain) * coefficient
 
-            for (channel in 0 until channels) {
+            for (channel in 0 until localChannels) {
                 val position = base + channel
-                buffer[position] = (buffer[position] * gain).coerceIn(-ceiling, ceiling)
+                buffer[position] = (buffer[position] * localGain).coerceIn(-ceiling, ceiling)
             }
         }
+        gain = localGain
     }
 
     override fun setParam(key: String, value: Float) {

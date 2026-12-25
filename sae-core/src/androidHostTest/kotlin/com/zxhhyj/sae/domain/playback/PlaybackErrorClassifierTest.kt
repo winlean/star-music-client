@@ -88,4 +88,12 @@ class PlaybackErrorClassifierTest {
             PlaybackErrorClassifier.fromBrowserMediaError(1, "MEDIA_ERR_ABORTED", expires, expiredNow).code,
         )
     }
+
+    @Test
+    fun `browser play error never maps to ticket expired`() {
+        assertEquals(
+            PlaybackErrorCode.UNKNOWN,
+            PlaybackErrorClassifier.fromBrowserPlayError("NotAllowedError", expires, expiredNow).code,
+        )
+    }
 }

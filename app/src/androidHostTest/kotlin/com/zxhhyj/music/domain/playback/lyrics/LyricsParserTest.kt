@@ -233,6 +233,94 @@ class LyricsParserTest {
         assertTimedLines(raw, TimedLyricLine(2_000, "Keep [00:bad] <aside> \"as written\""))
     }
 
+    @Test
+    fun resolveSegmentTimingsChainsNextSegmentUsesLineEndAndCapsLongInterlude() {
+        val explicitLineEnd = TimedLyricLine(
+            startMs = 1_000,
+            text = "Sunlit sky",
+            segments = listOf(
+                LyricSegment(1_000, "Sun"),
+                LyricSegment(1_300, "lit "),
+                LyricSegment(1_700, "sky"),
+            ),
+            endMs = 2_400,
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 3, 1_000, 1_300),
+                ResolvedLyricSegment(3, 7, 1_300, 1_700),
+                ResolvedLyricSegment(7, 10, 1_700, 2_400),
+            ),
+            explicitLineEnd.resolveSegmentTimings(nextLineStartMs = 9_000),
+        )
+
+        val interludeLine = TimedLyricLine(
+            startMs = 5_000,
+            text = "One two",
+            segments = listOf(LyricSegment(5_000, "One "), LyricSegment(5_500, "two")),
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 4, 5_000, 5_500),
+                ResolvedLyricSegment(4, 7, 5_500, 6_200),
+            ),
+            interludeLine.resolveSegmentTimings(nextLineStartMs = 6_200),
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 4, 5_000, 5_500),
+                ResolvedLyricSegment(4, 7, 5_500, 8_500),
+            ),
+            interludeLine.resolveSegmentTimings(nextLineStartMs = 20_000),
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 4, 5_000, 5_500),
+                ResolvedLyricSegment(4, 7, 5_500, 6_700),
+            ),
+            interludeLine.resolveSegmentTimings(nextLineStartMs = null),
+        )
+    }
+
+    @Test
+    fun resolveSegmentTimingsHonorsExplicitSegmentEndAndRejectsMisalignedSegments() {
+        val explicitSegmentEnd = TimedLyricLine(
+            startMs = 2_000,
+            text = "AB",
+            segments = listOf(
+                LyricSegment(2_000, "A", endMs = 2_250),
+                LyricSegment(2_500, "B", endMs = 2_900),
+            ),
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 1, 2_000, 2_250),
+                ResolvedLyricSegment(1, 2, 2_500, 2_900),
+            ),
+            explicitSegmentEnd.resolveSegmentTimings(nextLineStartMs = 4_000),
+        )
+
+        val misaligned = TimedLyricLine(
+            startMs = 1_000,
+            text = "Hello world",
+            segments = listOf(LyricSegment(1_000, "Hello"), LyricSegment(1_400, "nope")),
+        )
+        assertEquals(emptyList(), misaligned.resolveSegmentTimings())
+
+        val zeroDuration = TimedLyricLine(
+            startMs = 0,
+            text = "Go!",
+            segments = listOf(LyricSegment(0, "Go", endMs = 0), LyricSegment(0, "!")),
+        )
+        assertEquals(
+            listOf(
+                ResolvedLyricSegment(0, 2, 0, 0),
+                ResolvedLyricSegment(2, 3, 0, 1_200),
+            ),
+            zeroDuration.resolveSegmentTimings(),
+        )
+    }
+
     private fun assertTimedLines(raw: String, vararg expected: TimedLyricLine) {
         val document = assertIs<LyricsDocument.Timed>(LyricsParser.parse(raw))
         assertEquals(expected.toList(), document.lines)

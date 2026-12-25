@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.LinearProgressIndicator
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
@@ -57,6 +56,7 @@ import com.zxhhyj.music.resources.tag_field_genre
 import com.zxhhyj.music.resources.tag_field_lyrics
 import com.zxhhyj.music.resources.tag_field_title
 import com.zxhhyj.music.resources.unknown
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.ui.basic.ComposeToast
 import com.zxhhyj.music.ui.navigation.BlockPageNavigationWhileActive
@@ -134,7 +134,7 @@ fun SongTagEditScreen(
 
                     is TagEditOutcome.Unsupported -> {
                         error = getString(Res.string.tag_edit_unsupported) +
-                            outcome.reason?.takeIf { it.isNotBlank() }?.let { "锛?it" }.orEmpty()
+                            outcome.reason?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
                     }
 
                     TagEditOutcome.Unavailable -> {
@@ -173,8 +173,9 @@ fun SongTagEditScreen(
             )
         },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(),
+            scrollbarInsets = insets,
             contentPadding = PaddingValues(
                 top = insets.calculateTopPadding(),
                 bottom = insets.calculateBottomPadding() +

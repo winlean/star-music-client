@@ -1,21 +1,20 @@
 package com.zxhhyj.music.ui.screen.main
 
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import com.kyant.shapes.UnevenRoundedRectangle
 import com.zxhhyj.music.domain.settings.SettingsController
+import com.zxhhyj.music.ui.component.musicSheetBounds
 import com.zxhhyj.music.ui.feature.PlayerMenuAction
 import com.zxhhyj.music.ui.navigation.DialogDestination
 import com.zxhhyj.music.ui.navigation.MainNavigator
@@ -48,19 +47,18 @@ internal fun MainSheetHost(
     navigator: MainNavigator,
     playerMenuActions: List<PlayerMenuAction>,
 ) {
+    val safe = WindowInsets.safeDrawing
     SheetHost(
         item = sheets.lastOrNull(),
         itemKey = { it.id },
         onDismissRequest = { entry -> if (sheets.lastOrNull()?.id == entry.id) sheets.clear() },
         closeLabel = stringResource(Res.string.close),
         properties = BottomSheetProperties(
-            animationSpec = if (SettingsController.EnableLinkUI) tween(0) else BottomSheetAnimation,
+            animationSpec = BottomSheetAnimation,
             confirmValueChange = { SettingsController.AgreePrivacyPolicy },
             skipHalfExpanded = true,
         ),
-        sheetLayoutModifier = Modifier
-            .widthIn(max = 720.dp)
-            .fillMaxWidth()
+        sheetLayoutModifier = Modifier.musicSheetBounds(),
     ) { sheetEntry ->
         Column(
             modifier = Modifier
@@ -71,11 +69,12 @@ internal fun MainSheetHost(
                     )
                 )
                 .background(StarTheme.colors.background)
+                .windowInsetsPadding(
+                    safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        .union(WindowInsets(bottom = StarTheme.spacing.lg))
+                )
         ) {
             StarSheet(sheetEntry.route, navigator, playerMenuActions)
-            Box(modifier = Modifier.heightIn(min = StarTheme.spacing.lg)) {
-                Spacer(modifier = Modifier.navigationBarsPadding())
-            }
         }
     }
 }

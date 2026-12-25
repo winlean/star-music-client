@@ -9,12 +9,18 @@ import com.zxhhyj.starmusic.cloud.CloudHttpException
 import com.zxhhyj.starmusic.cloud.StarMusicCloudSdk
 import com.zxhhyj.music.protocol.StarMusicApiPaths
 import com.zxhhyj.music.protocol.StarMusicMediaUrls
+import com.zxhhyj.music.protocol.music.CreateOrderResponse
 import com.zxhhyj.music.protocol.music.PlaybackResponse
 import com.zxhhyj.music.protocol.music.LyricsDto
+import com.zxhhyj.music.protocol.music.OrderListResponse
+import com.zxhhyj.music.protocol.music.PlanListResponse
 import com.zxhhyj.music.protocol.music.QuotaDto
+import com.zxhhyj.music.protocol.music.RestoreHuaweiIapResponse
 import com.zxhhyj.music.protocol.music.SearchResponse
+import com.zxhhyj.music.protocol.music.SubscriptionResponse
 import com.zxhhyj.music.protocol.music.TrackDto
 import com.zxhhyj.music.protocol.music.TrackListResponse
+import com.zxhhyj.music.protocol.music.VerifyHuaweiIapResponse
 import com.zxhhyj.sae.data.media.provider.MediaPage
 import com.zxhhyj.sae.data.media.provider.MediaSourceDescriptor
 import com.zxhhyj.sae.data.media.provider.MediaSourceProvider
@@ -76,6 +82,14 @@ object StarMusicCloudApi {
     suspend fun usage(): com.zxhhyj.music.protocol.music.UsageResponse = sdk.usage()
     suspend fun download(trackId: String): String = sdk.download(trackId).url
     suspend fun deleteTrack(trackId: String) = sdk.deleteTrack(trackId)
+    suspend fun plans(): PlanListResponse = sdk.plans()
+    suspend fun subscription(): SubscriptionResponse = sdk.subscription()
+    suspend fun createOrder(plan: String, channel: String): CreateOrderResponse = sdk.createOrder(plan, channel)
+    suspend fun orders(): OrderListResponse = sdk.orders()
+    suspend fun verifyHuaweiIap(orderId: String, purchaseData: String): VerifyHuaweiIapResponse =
+        sdk.verifyHuaweiIap(orderId, purchaseData)
+    suspend fun restoreHuaweiIap(purchases: List<String>): RestoreHuaweiIapResponse =
+        sdk.restoreHuaweiIap(purchases)
 
     /** 上传结果解码；账号与代数的校验交给 [StarMusicAuthRepository.musicUploadRequest]。 */
     suspend fun upload(

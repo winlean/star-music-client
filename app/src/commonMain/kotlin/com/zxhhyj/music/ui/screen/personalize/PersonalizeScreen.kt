@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.screen.personalize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.domain.model.song.nothingSong
 import com.zxhhyj.music.domain.playback.PlayerManager
@@ -55,7 +55,7 @@ internal fun PersonalizeScreen(
         },
         modifier = Modifier.fillMaxSize(),
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             groups.entries.forEachIndexed { index, (group, rows) ->
                 if (index > 0) {

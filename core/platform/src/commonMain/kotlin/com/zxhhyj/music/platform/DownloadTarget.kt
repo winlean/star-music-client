@@ -74,3 +74,39 @@ expect fun removeDownloadedFile(location: String): Boolean
 
 /** 主动下载的本地文件是否仍存在。 / Whether an explicitly downloaded local file still exists. */
 expect fun downloadedFileExists(location: String): Boolean
+
+/** 将已下载文件导出到用户指定外部位置的结果。 / Outcome of exporting a downloaded file to a user-chosen destination. */
+sealed interface ExportFileResult {
+    data class Saved(val location: String) : ExportFileResult
+    data object Cancelled : ExportFileResult
+    data object Unsupported : ExportFileResult
+    data class Failed(val message: String? = null) : ExportFileResult
+}
+
+/** 当前平台是否支持把歌曲下载到本地设备。 / Whether this platform supports explicit track downloads. */
+expect val supportsDownloads: Boolean
+
+/** 当前平台是否支持把已下载文件导出到外部指定位置。 / Whether this platform can export downloaded files externally. */
+expect val supportsExternalExport: Boolean
+
+/** 打开系统保存界面，将内部下载文件复制到用户选定的外部位置。 / Opens the system save picker and copies a downloaded file there. */
+expect suspend fun exportDownloadedFile(
+    sourceLocation: String,
+    suggestedFileName: String,
+): ExportFileResult
+
+/** 构造导出时给系统保存对话框的建议文件名（保留原扩展名并清洗路径非法字符）。 */
+fun suggestedExportFileName(displayName: String, sourceLocation: String): String {
+    val ext = sourceLocation.substringAfterLast('/', sourceLocation)
+        .substringAfterLast('.', missingDelimiterValue = "")
+        .lowercase()
+        .takeIf { it.isNotBlank() && it.length <= 16 && it.all { ch -> ch.isLetterOrDigit() } }
+    val sanitizedBase = displayName
+        .replace(Regex("[/\\\\:*?\"<>|\\u0000-\\u001F]"), "_")
+        .trim()
+        .trim('.')
+        .ifBlank { "audio" }
+    val suffix = ext?.let { ".$it" }.orEmpty()
+    val base = truncateUtf8Bytes(sanitizedBase, MAX_FILE_NAME_BYTES - suffix.encodeToByteArray().size).ifBlank { "audio" }
+    return "$base$suffix"
+}

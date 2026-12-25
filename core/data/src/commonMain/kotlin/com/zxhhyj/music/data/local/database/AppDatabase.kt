@@ -22,7 +22,10 @@ expect suspend fun openAppDatabaseConnection(): SQLiteConnection
  */
 object AppDatabase {
 
-    private val shared = SharedDatabase(openConnection = ::openAppDatabaseConnection)
+    private val shared = SharedDatabase(
+        openConnection = ::openAppDatabaseConnection,
+        onDatabaseOpened = ::cleanRestoredBackupIfNeeded,
+    )
 
     val provider: DatabaseProvider get() = shared
 

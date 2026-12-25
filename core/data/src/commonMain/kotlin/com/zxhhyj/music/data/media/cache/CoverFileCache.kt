@@ -1,5 +1,9 @@
 package com.zxhhyj.music.data.media.cache
 
+import com.zxhhyj.music.platform.MAX_FILE_NAME_BYTES
+import com.zxhhyj.music.platform.truncateUtf8Bytes
+import com.zxhhyj.sae.util.StableHash
+
 /**
  * 平台封面落盘；不支持的平台返回 null。
  *
@@ -15,3 +19,23 @@ expect fun cacheCoverBytes(
     sourceId: String,
     itemKey: String,
 ): String?
+
+/**
+ * 生成跨平台一致的封面缓存文件名，避免同名冲突并满足单段文件名 UTF-8 字节上限。
+ * Build a deterministic cover cache file name shared across platforms.
+ */
+internal fun coverCacheFileName(
+    fileName: String,
+    sourceId: String,
+    itemKey: String,
+): String {
+    val rawName = fileName
+        .substringBeforeLast('.', fileName)
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .ifBlank { "cover" }
+    val identity = StableHash.sha256Hex("$sourceId\u0000$itemKey")
+    val suffix = "_${identity}.jpg"
+    val safeName = truncateUtf8Bytes(rawName, MAX_FILE_NAME_BYTES - "v3_".length - suffix.length)
+        .ifEmpty { "cover" }
+    return "v3_${safeName}${suffix}"
+}

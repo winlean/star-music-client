@@ -9,9 +9,9 @@ object BitmapUtils {
         val originalHeight = bitmap.height
         var compressedBitmap = bitmap
         if (originalWidth > maxPx || originalHeight > maxPx) {
-            val scaleFactor = (originalWidth / maxPx).coerceAtLeast(originalHeight / maxPx)
-            val scaledWidth = originalWidth / scaleFactor
-            val scaledHeight = originalHeight / scaleFactor
+            val scale = maxPx.toFloat() / maxOf(originalWidth, originalHeight).toFloat()
+            val scaledWidth = (originalWidth * scale).toInt().coerceAtLeast(1)
+            val scaledHeight = (originalHeight * scale).toInt().coerceAtLeast(1)
             compressedBitmap = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
         }
         return compressedBitmap.copy(Bitmap.Config.RGB_565, false)

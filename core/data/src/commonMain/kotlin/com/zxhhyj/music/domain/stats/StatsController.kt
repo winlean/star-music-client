@@ -25,6 +25,8 @@ object StatsController {
     val records: List<PlaybackRecord>
         get() = visibleRecords(PlaybackStatsRepository.records, currentCloudSourceId())
 
+    suspend fun ensureLoaded() = PlaybackStatsRepository.ensureLoaded()
+
     fun clear() = PlaybackStatsRepository.clear()
 
     /**

@@ -1,10 +1,14 @@
 package com.zxhhyj.sae.platform
 
+import com.zxhhyj.sae.data.media.MediaByteStream
 import com.zxhhyj.sae.data.media.MediaDataSource
+import com.zxhhyj.sae.data.media.MediaInput
 import com.zxhhyj.sae.data.media.MediaReadSession
 import com.zxhhyj.sae.domain.model.media.PlaybackSource
 import com.zxhhyj.sae.domain.model.playback.PlaybackError
 import com.zxhhyj.sae.platform.audio.AudioDecoder
+import com.zxhhyj.sae.platform.audio.AudioDecoderInfo
+import com.zxhhyj.sae.platform.audio.AudioOutputInfo
 import com.zxhhyj.sae.platform.audio.EffectRack
 import com.zxhhyj.sae.platform.audio.EffectRackComponents
 import com.zxhhyj.sae.platform.audio.EffectRackFactory
@@ -28,11 +32,97 @@ import kotlin.coroutines.suspendCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PcmMusicPlayerTest {
     private enum class Kind { S16, F32 }
+
+    @Test
+    fun streamingInputReusesDecoderOnSeekCancelsOnClearAndReportsCachedOnce() = runTest {
+        var openCount = 0
+        var cancelCount = 0
+        var streamCloseCount = 0
+        var cachedCallback: (suspend (String) -> Unit)? = null
+        val cachedEvents = mutableListOf<List<String>>()
+        val decoders = mutableListOf<FloatDecoder>()
+        val stream = object : MediaByteStream {
+            override val size: Long = 100_000L
+            override fun readAt(offset: Long, buffer: ByteArray, length: Int): Int = 0
+            override fun cancel() { cancelCount++ }
+            override fun close() { streamCloseCount++ }
+        }
+        val dataSource = object : MediaDataSource {
+            override suspend fun localize(source: PlaybackSource, onProgress: (Float?) -> Unit): String =
+                error("Expected openInput")
+            override suspend fun openInput(
+                source: PlaybackSource,
+                onProgress: (Float?) -> Unit,
+                onCached: (suspend (String) -> Unit)?,
+            ): MediaInput {
+                openCount++
+                cachedCallback = onCached
+                return MediaInput.Stream(stream, hint = "stream.flac")
+            }
+            override suspend fun open(source: PlaybackSource, offset: Long): MediaReadSession =
+                error("Expected openInput")
+            override fun listCachedFiles(): Map<String, String> = emptyMap()
+        }
+        val hooks = PlaybackHooks().apply {
+            onPlaybackFileCached = { path, name, id, key -> cachedEvents += listOf(path, name, id, key) }
+        }
+        val player = createPcmF32MusicPlayer(
+            object : PcmF32DecoderFactory {
+                override val available = true
+                override val unavailableReason: String? = null
+                override fun open(localPath: String): PcmF32Decoder = error("Expected MediaInput overload")
+                override fun open(input: MediaInput, sampleRate: Int?): PcmF32Decoder {
+                    assertTrue(input is MediaInput.Stream)
+                    return FloatDecoder(PcmFormat(48_000, 2), 48_000 * 10).also { decoders += it }
+                }
+            },
+            object : PcmF32SinkFactory {
+                override val format = PcmFormat(48_000, 2)
+                override val maxCallbackFrames = 8_192
+                override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                    PullSink(format, processPulled, onFailure)
+            },
+            dataSource,
+            EffectRackFactory { EffectRackComponents(TestRack(), limiterAvailable = true) },
+            hooks,
+            StandardTestDispatcher(testScheduler),
+        )
+        try {
+            player.prepare(PlaybackSource("https://example.test/stream.flac", sourceId = "lib", itemKey = "s1"), true)
+            settle()
+            assertEquals(1, openCount)
+            assertEquals(1, decoders.size)
+            assertTrue(cachedEvents.isEmpty(), "Stream must not fire onCached before promotion")
+
+            // Fast in-place seek reuses the open decoder and stream without calling openInput again.
+            player.seekTo(2_500)
+            settle()
+            assertEquals(1, openCount)
+            assertEquals(1, decoders.size)
+            assertEquals(0, decoders.single().closeCount)
+            assertEquals(listOf(2_500L), decoders.single().seeks)
+            assertEquals(2_500, player.currentProgressFlow.value)
+
+            cachedCallback?.invoke("/cache/stream.flac")
+            assertEquals(listOf(listOf("/cache/stream.flac", "stream.flac", "lib", "s1")), cachedEvents)
+
+            player.clearSource()
+            settle()
+            assertEquals(1, decoders.single().closeCount)
+        } finally {
+            player.release()
+            runCurrent()
+        }
+        assertEquals(0, streamCloseCount, "Close is owned by decoder.close() in FFmpeg wrapper")
+        assertEquals(0, cancelCount, "Healthy installed stream must not be cancelled by seekInPlace")
+    }
 
     @Test
     fun seekWhilePlayingContinuesFromTheTarget() = runTest {
@@ -432,6 +522,319 @@ class PcmMusicPlayerTest {
         }
     }
 
+    @Test
+    fun pipelineInfoPublishesTheLiveSinkUntilCleared() = runTest {
+        for (kind in Kind.entries) {
+            val fixture = fixture(kind)
+            try {
+                val idle = assertNotNull(fixture.player.audioPipelineInfo(), kind.name)
+                assertEquals(FACTORY_BACKEND, idle.output?.backend, kind.name)
+                assertEquals(false, idle.output?.streamActive, kind.name)
+                assertEquals(TEST_DECODER_INFO, idle.decoder, kind.name)
+
+                fixture.player.prepare(PlaybackSource("old"), true)
+                settle()
+                advanceOutput(fixture)
+                val playing = assertNotNull(fixture.player.audioPipelineInfo(), kind.name)
+                assertEquals(SINK_BACKEND, playing.output?.backend, kind.name)
+                assertEquals(true, playing.output?.streamActive, kind.name)
+
+                fixture.player.clearSource()
+                settle()
+                val cleared = assertNotNull(fixture.player.audioPipelineInfo(), kind.name)
+                assertEquals(FACTORY_BACKEND, cleared.output?.backend, kind.name)
+            } finally {
+                fixture.player.release()
+                runCurrent()
+            }
+        }
+    }
+
+    @Test
+    fun variableSampleRateSupportsAutoFixedReconfigureAndFallback() = runTest {
+        var desiredRate: Int? = null
+        val requestedDecoderRates = mutableListOf<Int?>()
+        val openedSinkRates = mutableListOf<Int>()
+        val sourceRates = mapOf("hi" to 96_000, "cd" to 44_100)
+        val supportedRates = setOf(44_100, 48_000, 96_000)
+        var failNextRate: Int? = null
+        val hooks = PlaybackHooks().apply {
+            tuning = PlaybackTuning(
+                crossfadeEnabled = { true },
+                crossfadeDurationMs = { 200 },
+                outputSampleRate = { desiredRate },
+            )
+        }
+        val decoders = mutableListOf<TestDecoder>()
+        val sinks = mutableListOf<PullSink>()
+        val rack = TestRack()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val player = createPcmF32MusicPlayer(
+            object : PcmF32DecoderFactory {
+                override val available = true
+                override val unavailableReason: String? = null
+                override val info = TEST_DECODER_INFO
+                override fun open(localPath: String): PcmF32Decoder = error("Expected sample-rate overload")
+                override fun open(localPath: String, sampleRate: Int?): PcmF32Decoder {
+                    requestedDecoderRates += sampleRate
+                    val actualRate = sampleRate ?: sourceRates.getValue(localPath)
+                    return FloatDecoder(PcmFormat(actualRate, 2), actualRate * 10).also { decoders += it }
+                }
+            },
+            object : PcmF32SinkFactory {
+                override val format = PcmFormat(48_000, 2)
+                override val maxCallbackFrames = 8_192
+                override val supportsCustomSampleRate = true
+                override fun resolveSampleRate(requestedSampleRate: Int): Int =
+                    if (requestedSampleRate in supportedRates) requestedSampleRate else format.sampleRate
+                override fun describe(requestedSampleRate: Int?) = AudioOutputInfo(
+                    backend = FACTORY_BACKEND,
+                    sampleRate = requestedSampleRate?.let(::resolveSampleRate),
+                    channels = format.channels,
+                    encoding = null,
+                )
+                override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                    error("Expected format overload")
+                override fun open(
+                    format: PcmFormat,
+                    processPulled: (FloatArray, Int) -> Unit,
+                    onFailure: (Throwable) -> Unit,
+                ): PcmSink<FloatArray> {
+                    if (failNextRate == format.sampleRate) {
+                        failNextRate = null
+                        throw IllegalStateException("Rate rejected by device")
+                    }
+                    openedSinkRates += format.sampleRate
+                    return PullSink(format, processPulled, onFailure).also { sinks += it }
+                }
+            },
+            FakeDataSource(),
+            EffectRackFactory { EffectRackComponents(rack, limiterAvailable = true) },
+            hooks,
+            dispatcher,
+        )
+        try {
+            assertTrue(player.capabilities.outputSampleRate)
+            // 空闲自动模式返回 null，指定模式返回目标采样率
+            assertNull(player.audioPipelineInfo()?.output?.sampleRate)
+            desiredRate = 176_400
+            assertEquals(48_000, player.audioPipelineInfo()?.output?.sampleRate)
+
+            // 自动模式播放 96 kHz 音源：直接以 96 kHz 解码和建流
+            desiredRate = null
+            player.prepare(PlaybackSource("hi"), true)
+            settle()
+            assertEquals(listOf<Int?>(null), requestedDecoderRates)
+            assertEquals(listOf(96_000), openedSinkRates)
+            assertEquals(96_000, player.audioPipelineInfo()?.output?.sampleRate)
+
+            // 切到不同采样率歌曲（44.1 kHz）时不走交叉淡化，直接重开 sink
+            player.prepare(PlaybackSource("cd"), true)
+            settle()
+            assertEquals(listOf(96_000, 44_100), openedSinkRates)
+            assertEquals(1, sinks.first().closeCount)
+            sinks.last().consume(2_048)
+            settle()
+            val beforeReconfigure = player.currentProgressFlow.value
+            assertTrue(beforeReconfigure > 0)
+
+            // 运行期切换到指定 96 kHz：保持进度并重开
+            desiredRate = 96_000
+            player.reconfigureOutput()
+            settle()
+            assertEquals(96_000, openedSinkRates.last())
+            assertEquals(96_000, player.audioPipelineInfo()?.output?.sampleRate)
+            assertEquals(listOf(beforeReconfigure.toLong()), decoders.last().seeks)
+
+            // 声明支持但实际建流失败时，回退默认 48 kHz（先清空确保触发新建 sink）
+            player.clearSource()
+            settle()
+            failNextRate = 96_000
+            player.prepare(PlaybackSource("hi"), true)
+            settle()
+            assertEquals(48_000, openedSinkRates.last())
+            assertEquals(48_000, player.audioPipelineInfo()?.output?.sampleRate)
+            // 验证回退期间保持进度和正常打开
+            assertTrue(openedSinkRates.contains(48_000))
+        } finally {
+            player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun pushModeFloatSinkAppliesEffectsOncePerBlockEvenWithPartialWrites() = runTest {
+        var pullCallbackCount = 0
+        var rackProcessCalls = 0
+        val sinkWrites = mutableListOf<Int>()
+        val rack = object : EffectRack {
+            override fun prepare(sampleRate: Int, channels: Int, maxBlockFrames: Int) {}
+            override fun processPcm16(buffer: ShortArray, sampleCount: Int, channels: Int) = error("Unexpected PCM16")
+            override fun process(buffer: FloatArray, frames: Int) {
+                rackProcessCalls++
+            }
+            override fun reset() {}
+            override fun release() {}
+        }
+        val pushSink = object : TestSink<FloatArray>(PcmFormat(48_000, 2)) {
+            private var quota = 1_024
+            private var writtenSamples = 0L
+            override val progressFrames: Long get() = writtenSamples / format.channels
+            override fun write(buffer: FloatArray, offsetSamples: Int, sampleCount: Int): Int {
+                val count = minOf(quota, sampleCount)
+                quota -= count
+                writtenSamples += count
+                if (count > 0) sinkWrites += count
+                return count
+            }
+            override fun isDrained() = true
+            override fun advanceOutput() {
+                quota += 1_024
+            }
+        }
+        val player = createPcmF32MusicPlayer(
+            object : PcmF32DecoderFactory {
+                override val available = true
+                override val unavailableReason: String? = null
+                override fun open(localPath: String): PcmF32Decoder = FloatDecoder(PcmFormat(48_000, 2), 2_048)
+            },
+            object : PcmF32SinkFactory {
+                override val format = PcmFormat(48_000, 2)
+                override val maxCallbackFrames = 2_048
+                override val appliesEffectsOnPull = false
+                override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                    pushSink
+            },
+            FakeDataSource(),
+            EffectRackFactory { EffectRackComponents(rack, limiterAvailable = true) },
+            PlaybackHooks(),
+            StandardTestDispatcher(testScheduler),
+        )
+        try {
+            player.prepare(PlaybackSource("song"), true)
+            settle()
+            // 第一块 2048 帧（4096 样本）只写入 1024 样本，继续推进 3 次后才写完这一块。
+            assertEquals(1, rackProcessCalls)
+            assertEquals(0, pullCallbackCount)
+            repeat(3) {
+                pushSink.advanceOutput()
+                settle()
+            }
+            assertEquals(1, rackProcessCalls, "Partial writes must not re-run effects on the same block")
+            assertEquals(4, sinkWrites.size)
+            assertEquals(4_096, sinkWrites.sum())
+            assertEquals(0, pullCallbackCount)
+        } finally {
+            player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun floatPlayerExposesLevelReplayGainAndResamplerCapabilities() = runTest {
+        var volumeBalanceEnabled = true
+        var speed = 1.0f
+        var desiredRate: Int? = 96_000
+        val hooks = PlaybackHooks().apply {
+            tuning = PlaybackTuning(
+                outputSampleRate = { desiredRate },
+                playbackSpeed = { speed },
+                volumeBalanceEnabled = { volumeBalanceEnabled },
+                resamplerQuality = { com.zxhhyj.sae.platform.audio.ResamplerQuality.SINC_16 },
+            )
+        }
+        val written = mutableListOf<Float>()
+        val openedRates = mutableListOf<Int>()
+        var lastSink: TestSink<FloatArray>? = null
+        val player = createPcmF32MusicPlayer(
+            object : PcmF32DecoderFactory {
+                override val available = true
+                override val unavailableReason: String? = null
+                override val info = TEST_DECODER_INFO
+                override fun open(localPath: String): PcmF32Decoder =
+                    object : TestDecoder(PcmFormat(44_100, 2), 44_100), PcmF32Decoder {
+                        override val replayGainDb: Float = -6.0f
+                        override fun read(target: FloatArray, maxFrames: Int): Int {
+                            val frames = readSamples(minOf(maxFrames, 512) * format.channels) / format.channels
+                            target.fill(0.8f, toIndex = frames * format.channels)
+                            return frames
+                        }
+                    }
+            },
+            object : PcmF32SinkFactory {
+                override val format = PcmFormat(48_000, 2)
+                override val maxCallbackFrames = 2_048
+                override val supportsCustomSampleRate = true
+                override val appliesEffectsOnPull = false
+                override fun resolveSampleRate(requestedSampleRate: Int): Int = requestedSampleRate
+                override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                    error("Expected format overload")
+                override fun open(format: PcmFormat, processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> {
+                    openedRates += format.sampleRate
+                    return object : TestSink<FloatArray>(format) {
+                        private var frames = 0L
+                        private var quota = 8_192
+                        override val progressFrames: Long get() = frames
+                        override fun write(buffer: FloatArray, offsetSamples: Int, sampleCount: Int): Int {
+                            val count = minOf(quota, sampleCount)
+                            repeat(count) { written += buffer[offsetSamples + it] }
+                            quota -= count
+                            frames += count / format.channels
+                            return count
+                        }
+                        override fun isDrained() = true
+                        override fun advanceOutput() {
+                            quota += 8_192
+                        }
+                    }.also { lastSink = it }
+                }
+            },
+            FakeDataSource(),
+            EffectRackFactory { EffectRackComponents(TestRack(), limiterAvailable = true) },
+            hooks,
+            StandardTestDispatcher(testScheduler),
+        )
+        try {
+            assertTrue(player.capabilities.tempo)
+            assertTrue(player.capabilities.volumeBalance)
+            assertTrue(player.capabilities.resamplerQuality)
+            assertTrue(player.capabilities.audioLevel)
+            assertTrue(player.capabilities.volumeControl)
+            assertEquals(null, player.audioLevel())
+            assertEquals(null, player.activeReplayGainDb())
+
+            player.prepare(PlaybackSource("gain"), true)
+            settle()
+            assertEquals(96_000, openedRates.last())
+            assertEquals(-6.0f, player.activeReplayGainDb())
+            val level = player.audioLevel()
+            assertTrue(level != null && level.peakDb > -30f, "Expected active audio level, got $level")
+            // 0.8 * 10^(-6/20) ≈ 0.40095；跳过重采样起始瞬态后采样校验。
+            assertTrue(written.drop(200).take(100).all { kotlin.math.abs(it - 0.40095f) < 0.03f })
+
+            player.pause()
+            settle()
+            assertEquals(null, player.audioLevel())
+
+            // 关闭音量平衡并切换 2x 变速后继续播放应保持正常输出。
+            volumeBalanceEnabled = false
+            speed = 2.0f
+            player.start()
+            settle()
+            lastSink?.advanceOutput()
+            settle()
+            assertTrue(player.audioLevel() != null)
+
+            player.clearSource()
+            settle()
+            assertEquals(null, player.audioLevel())
+            assertEquals(null, player.activeReplayGainDb())
+        } finally {
+            player.release()
+            runCurrent()
+        }
+    }
+
     private fun TestScope.settle() {
         repeat(3) {
             runCurrent()
@@ -466,6 +869,7 @@ class PcmMusicPlayerTest {
                 object : Pcm16DecoderFactory {
                     override val available = true
                     override val unavailableReason: String? = null
+                    override val info = TEST_DECODER_INFO
                     override fun open(localPath: String): Pcm16Decoder {
                         val decoder = ShortDecoder(decoderFormat ?: format, frames, if (localPath == "new") 2_000 else 1_000)
                         decoders += decoder
@@ -475,6 +879,7 @@ class PcmMusicPlayerTest {
                 },
                 object : Pcm16SinkFactory {
                     override val format = PcmFormat(44_100, 2)
+                    override fun describe() = AudioOutputInfo(FACTORY_BACKEND, format.sampleRate, format.channels, null)
                     override fun open(onFailure: (Throwable) -> Unit): PcmSink<ShortArray> =
                         PushSink(format, initialQuota).also { sinks += it }
                 },
@@ -484,6 +889,7 @@ class PcmMusicPlayerTest {
                 object : PcmF32DecoderFactory {
                     override val available = true
                     override val unavailableReason: String? = null
+                    override val info = TEST_DECODER_INFO
                     override fun open(localPath: String): PcmF32Decoder {
                         val decoder = FloatDecoder(decoderFormat ?: format, frames, if (localPath == "new") 0.25f else 0.5f)
                         decoders += decoder
@@ -494,6 +900,7 @@ class PcmMusicPlayerTest {
                 object : PcmF32SinkFactory {
                     override val format = PcmFormat(48_000, 2)
                     override val maxCallbackFrames = 8_192
+                    override fun describe() = AudioOutputInfo(FACTORY_BACKEND, format.sampleRate, format.channels, null)
                     override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
                         PullSink(format, processPulled, onFailure).also { sinks += it }
                 },
@@ -566,6 +973,7 @@ class PcmMusicPlayerTest {
         override fun start() { playing = true }
         override fun pause() { playing = false }
         override fun close() { closeCount++; playing = false }
+        override fun describe() = AudioOutputInfo(SINK_BACKEND, format.sampleRate, format.channels, null, streamActive = true)
         abstract fun advanceOutput()
     }
 
@@ -640,3 +1048,7 @@ class PcmMusicPlayerTest {
         override fun release() { releaseCount++ }
     }
 }
+
+private const val FACTORY_BACKEND = "test-factory"
+private const val SINK_BACKEND = "test-sink"
+private val TEST_DECODER_INFO = AudioDecoderInfo(backend = "test", version = "1", available = true, codecs = listOf("FLAC"))

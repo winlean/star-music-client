@@ -17,7 +17,7 @@ class MediaSourceActionsTest {
     @Test
     fun sourceActionsFollowActualSaeProfilesAndInstalledProviders() {
         assertEquals(
-            listOf("local.scan"),
+            listOf("local.scan", "local.files", "local.directory"),
             mediaSourceActions(descriptors(LocalStoreProfiles.android)).map { it.id },
         )
         assertEquals(

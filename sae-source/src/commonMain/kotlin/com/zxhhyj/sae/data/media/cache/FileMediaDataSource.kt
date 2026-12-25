@@ -1,6 +1,7 @@
 package com.zxhhyj.sae.data.media.cache
 
 import com.zxhhyj.sae.data.media.MediaDataSource
+import com.zxhhyj.sae.data.media.MediaInput
 import com.zxhhyj.sae.data.media.MediaReadSession
 import com.zxhhyj.sae.data.media.http.MediaHttpRequest
 import com.zxhhyj.sae.data.media.http.MediaHttpTransport
@@ -27,6 +28,7 @@ class FileMediaDataSource(
     private val resolveLocalPath: (String) -> String,
     private val cacheFileName: (PlaybackSource) -> String = ::playbackCacheFileName,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val rangeFileFactory: ((Path) -> RangeCacheFile)? = null,
 ) : MediaDataSource {
     private val publicationLock = Mutex()
 
@@ -73,6 +75,33 @@ class FileMediaDataSource(
             }
         }
 
+    override suspend fun openInput(
+        source: PlaybackSource,
+        onProgress: (Float?) -> Unit,
+        onCached: (suspend (localPath: String) -> Unit)?,
+    ): MediaInput {
+        val factory = rangeFileFactory
+        val isRemote = source.uri.startsWith("http://") || source.uri.startsWith("https://")
+        if (factory == null || !isRemote) {
+            return MediaInput.LocalFile(localize(source, onProgress))
+        }
+        return withContext(dispatcher) {
+            val fileName = cacheFileName(source)
+            openRemoteWithRange(
+                http = http,
+                source = source,
+                cacheDirectory = cacheDirectory,
+                target = Path(cacheDirectory, fileName),
+                hint = fileName,
+                publicationLock = publicationLock,
+                rangeFileFactory = factory,
+                onProgress = onProgress,
+                onCached = onCached,
+                isCompleteFile = ::isComplete,
+            )
+        }
+    }
+
     override suspend fun deleteCached(cacheKey: String): Boolean = withContext(dispatcher) {
         val path = listCachedFiles()[cacheKey] ?: return@withContext false
         runCatching { SystemFileSystem.delete(Path(path), mustExist = false) }.isSuccess
@@ -81,7 +110,7 @@ class FileMediaDataSource(
     override fun listCachedFiles(): Map<String, String> {
         if (SystemFileSystem.metadataOrNull(cacheDirectory)?.isDirectory != true) return emptyMap()
         return SystemFileSystem.list(cacheDirectory)
-            .filter { file -> !file.name.endsWith(".tmp") && isComplete(file) }
+            .filter { file -> !file.name.endsWith(".tmp") && !file.name.endsWith(".part") && isComplete(file) }
             .associate { file -> file.name.substringBeforeLast('.') to file.toString() }
     }
 

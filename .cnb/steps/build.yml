@@ -1,3 +1,47 @@
+.step-resolve-release-version:
+  name: Resolve unified release version
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    version="${RELEASE_VERSION:-${CNB_BRANCH:-}}"
+    version="${version#client-v}"
+    version="${version#v}"
+    [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]] || {
+        printf 'Unsupported release version: %s\n' "$version" >&2
+        exit 1
+    }
+    version_code="${APP_VERSION_CODE:-$(( $(date +%s) / 60 ))}"
+    [[ "$version_code" =~ ^[1-9][0-9]*$ ]] || {
+        printf 'Invalid APP_VERSION_CODE: %s\n' "$version_code" >&2
+        exit 1
+    }
+    printf 'Resolved release version: %s (%s)\n' "$version" "$version_code"
+    printf '##[set-output version_name=%s]\n' "$version"
+    printf '##[set-output version_code=%s]\n' "$version_code"
+    BASH_STEP
+  exports:
+    version_name: APP_VERSION_NAME
+    version_code: APP_VERSION_CODE
+  timeout: 10m
+
+.step-verify-and-test:
+  name: Verify boundaries and run unit tests
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --console=plain --parallel --build-cache
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+    "$gradle" "${gradle_args[@]}" \
+        verifyArchitectureBoundaries \
+        verifyFeatureBoundaries \
+        verifySaeBoundaries \
+        testAndroidHostTest
+    BASH_STEP
+  timeout: 120m
+
 .step-build:
   name: Build client Web
   script: |
@@ -29,37 +73,73 @@
     BASH_STEP
   timeout: 180m
 
+.step-build-android-release:
+  name: Build Android release APK
+  script: |
+    bash <<'BASH_STEP'
+    set -euo pipefail
+    gradle=${CI_GRADLE:?Gradle preparation stage is required}
+    gradle_args=(--no-daemon --console=plain --parallel --build-cache
+        --max-workers="${GRADLE_MAX_WORKERS:?}"
+        -Dorg.gradle.jvmargs="${GRADLE_JVMARGS:?}"
+        -Dkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS:?}")
+    "$gradle" "${gradle_args[@]}" :app-android:assembleRelease
+    apk=app-android/build/outputs/apk/release/app-android-release.apk
+    [[ -s "$apk" ]] || { printf 'Android release APK missing: %s\n' "$apk" >&2; exit 1; }
+    ls -l "$apk"
+    BASH_STEP
+  timeout: 180m
+
 .step-package-client:
   name: Package client release
   script: |
     bash <<'BASH_STEP'
     set -euo pipefail
-    version="${RELEASE_VERSION:-${CNB_BRANCH:-}}"
+    version="${APP_VERSION_NAME:-${RELEASE_VERSION:-${CNB_BRANCH:-}}}"
     version="${version#client-v}"
     version="${version#v}"
     [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)(0[1-9]|[1-9][0-9]))?$ ]] || {
         printf 'Unsupported release version: %s\n' "$version" >&2
         exit 1
     }
+    version_code="${APP_VERSION_CODE:-unknown}"
     out=build/release
     rm -rf "$out"
     mkdir -p "$out"
-    tar --zstd -cf "$out/star-music-web-$version.tar.zst" \
+    web_artifact="star-music-web-$version.tar.zst"
+    tar --zstd -cf "$out/$web_artifact" \
         -C app-wasm/build/dist/wasmJs/productionExecutable .
-    cp app-android/build/outputs/apk/debug/app-android-debug.apk \
-        "$out/star-music-client-$version-android-debug.apk"
+
+    has_android_signing=false
+    if [[ -n "${ANDROID_RELEASE_KEYSTORE_FILE:-}" && -f "${ANDROID_RELEASE_KEYSTORE_FILE}" && \
+          -n "${ANDROID_RELEASE_STORE_PASSWORD:-}" && \
+          -n "${ANDROID_RELEASE_KEY_ALIAS:-}" && \
+          -n "${ANDROID_RELEASE_KEY_PASSWORD:-}" ]]; then
+        has_android_signing=true
+    fi
+    if [[ "$has_android_signing" == "true" ]]; then
+        android_artifact="star-music-client-$version-android-release.apk"
+        android_note="Android 正式签名 release APK"
+    else
+        android_artifact="star-music-client-$version-android-release-debug-signed.apk"
+        android_note="Android release APK（未配置正式签名，暂用仓库 debug keystore 兜底）"
+    fi
+    cp app-android/build/outputs/apk/release/app-android-release.apk "$out/$android_artifact"
+
     cat > "$out/RELEASE.md" <<RELEASE_EOF
     # Star Music Client ${version}
 
+    统一版本号：\`${version} (${version_code})\`
+
     ## 制品
 
-    - Web 播放器：\`star-music-web-${version}.tar.zst\`
-    - Android debug APK：\`star-music-client-${version}-android-debug.apk\`
+    - Web 播放器：\`${web_artifact}\`
+    - ${android_note}：\`${android_artifact}\`
+    - HarmonyOS 未签名 release HAP：\`star-music-client-${version}-ohos-unsigned.hap\`（由 \`release-ohos\` 流水线附加，附独立 \`.sha256\`）
 
-    Android 正式签名和 HarmonyOS HAP 发布尚未接入该流水线。
+    正式签名证书配置接入后可自动切换为正式签名制品。
     RELEASE_EOF
-    (cd "$out" && sha256sum "star-music-web-$version.tar.zst" \
-        "star-music-client-$version-android-debug.apk" > SHA256SUMS)
+    (cd "$out" && sha256sum "$web_artifact" "$android_artifact" > SHA256SUMS)
     ls -lh "$out"
     BASH_STEP
   timeout: 60m

@@ -26,10 +26,10 @@ class MediaCatalogSearchTest {
     )
 
     @Test
-    fun searchTrimsAndMatchesSongTitleArtistAndAlbumWithoutChangingCatalogOrder() {
+    fun searchTrimsAndSortsMatchesByRelevance() {
         assertEquals(
             MediaSearchResults(
-                songs = listOf(albumMatch, artistMatch, titleMatch).map(MediaItem::toSongBean),
+                songs = listOf(titleMatch, artistMatch, albumMatch).map(MediaItem::toSongBean),
                 albums = listOf("Light Years"),
                 artists = listOf("Light Years"),
             ),
@@ -47,6 +47,77 @@ class MediaCatalogSearchTest {
             ),
             catalog.search(" \t "),
         )
+    }
+
+    @Test
+    fun searchRanksTitleThenArtistThenAlbum() {
+        val relevanceCatalog = MediaCatalog.build(
+            sources = listOf(LocalMediaSource),
+            items = mapOf(
+                LocalMediaSource.id to listOf(
+                    item("Other", artist = "Light", album = "Elsewhere"),
+                    item("Moonlight", artist = "Gamma", album = "Three"),
+                    item("Light Years", artist = "Beta", album = "Two"),
+                    item("Light", artist = "Alpha", album = "One"),
+                ),
+            ),
+            hiddenSongs = emptyList(),
+            sort = SongSortEnum.SONG_NAME,
+            descending = false,
+            excludeShortSongs = false,
+        )
+
+        assertEquals(
+            listOf("Light", "Light Years", "Moonlight", "Other"),
+            relevanceCatalog.search("light").songs.map { it.songName },
+        )
+    }
+
+    @Test
+    fun searchRequiresEveryKeywordAcrossTitleArtistAndAlbum() {
+        val relevanceCatalog = MediaCatalog.build(
+            sources = listOf(LocalMediaSource),
+            items = mapOf(
+                LocalMediaSource.id to listOf(
+                    item("Moonlight", artist = "Gamma", album = "Three"),
+                    item("Light Years", artist = "Beta", album = "Two"),
+                ),
+            ),
+            hiddenSongs = emptyList(),
+            sort = SongSortEnum.SONG_NAME,
+            descending = false,
+            excludeShortSongs = false,
+        )
+
+        assertEquals(
+            listOf("Moonlight"),
+            relevanceCatalog.search("gamma  moon").songs.map { it.songName },
+        )
+        assertEquals(
+            listOf("Light Years"),
+            relevanceCatalog.search("light beta").songs.map { it.songName },
+        )
+        assertEquals(emptyList(), relevanceCatalog.search("light alpha").songs)
+    }
+
+    @Test
+    fun searchMatchesFullPinyinAndPinyinInitials() {
+        val pinyinCatalog = MediaCatalog.build(
+            sources = listOf(LocalMediaSource),
+            items = mapOf(
+                LocalMediaSource.id to listOf(item("晴天", artist = "周杰伦", album = "叶惠美")),
+            ),
+            hiddenSongs = emptyList(),
+            sort = SongSortEnum.SONG_NAME,
+            descending = false,
+            excludeShortSongs = false,
+        )
+
+        assertEquals(listOf("晴天"), pinyinCatalog.search("qingtian").songs.map { it.songName })
+        assertEquals(listOf("晴天"), pinyinCatalog.search("qt").songs.map { it.songName })
+        assertEquals(listOf("晴天"), pinyinCatalog.search("zhoujielun").songs.map { it.songName })
+        assertEquals(listOf("晴天"), pinyinCatalog.search("yhm").songs.map { it.songName })
+        assertEquals(emptyList(), pinyinCatalog.search("znm").songs)
     }
 
     private fun item(title: String, artist: String?, album: String?) = MediaItem(

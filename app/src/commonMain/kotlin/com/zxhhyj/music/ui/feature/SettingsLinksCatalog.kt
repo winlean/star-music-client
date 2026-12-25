@@ -2,11 +2,14 @@ package com.zxhhyj.music.ui.feature
 
 import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.platform.currentDateParts
+import com.zxhhyj.music.platform.supportsDownloads
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.about
 import com.zxhhyj.music.resources.about_info
 import com.zxhhyj.music.resources.account
 import com.zxhhyj.music.resources.account_info
+import com.zxhhyj.music.resources.audio
+import com.zxhhyj.music.resources.audio_info
 import com.zxhhyj.music.resources.birthday_wish
 import com.zxhhyj.music.resources.ic_material_border_color
 import com.zxhhyj.music.resources.ic_material_equalizer
@@ -30,8 +33,25 @@ import com.zxhhyj.music.resources.stats_title
 import com.zxhhyj.music.ui.navigation.ScreenDestination
 import org.jetbrains.compose.resources.stringResource
 
-/** 更多页沿用的七组设置入口。 / The seven settings links shown on the More page. */
-internal val StarSettingsLinks: List<SettingsLink> = listOf(
+/** 更多页按平台能力与当前已启用的设置行装配入口。 / Settings links assembled by platform capabilities and enabled rows. */
+internal val StarSettingsLinks: List<SettingsLink>
+    get() = settingsLinks(
+        supportsDownloads = supportsDownloads,
+        showLab = StarLabSettingRows.isNotEmpty(),
+    )
+
+internal fun settingsLinks(
+    supportsDownloads: Boolean,
+    showLab: Boolean,
+): List<SettingsLink> = allSettingsLinks.filter { link ->
+    when (link.id) {
+        "downloads" -> supportsDownloads
+        "lab" -> showLab
+        else -> true
+    }
+}
+
+private val allSettingsLinks: List<SettingsLink> = listOf(
     SettingsLink(
         id = "account",
         route = ScreenDestination.Account,
@@ -58,6 +78,15 @@ internal val StarSettingsLinks: List<SettingsLink> = listOf(
         title = Res.string.downloads_title,
         icon = Res.drawable.ic_material_save,
         summary = { stringResource(Res.string.downloads_info) },
+    ),
+    SettingsLink(
+        id = "audio",
+        route = ScreenDestination.Audio,
+        group = 2,
+        order = 2,
+        title = Res.string.audio,
+        icon = Res.drawable.ic_material_equalizer,
+        summary = { stringResource(Res.string.audio_info) },
     ),
     SettingsLink(
         id = "personalize",

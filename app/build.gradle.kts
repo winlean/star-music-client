@@ -61,16 +61,9 @@ kotlin {
             api(compose.ui)
             implementation(compose.components.resources)
             implementation(libs.coil.compose)
+            implementation(libs.coil.network.ktor3)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
-        }
-
-        getByName("wasmJsMain") {
-            dependencies {
-                // 浏览器端 Coil 需要显式网络加载器，否则 https 封面图无法解码。
-                implementation(libs.coil.network.ktor3)
-                implementation(libs.ktor.client.js)
-            }
         }
 
         getByName("androidMain") {
@@ -84,8 +77,6 @@ kotlin {
                 implementation(project(":sae-sink-android"))
                 implementation(libs.storm.driver.androidx.sqlite)
                 implementation(libs.androidx.sqlite.bundled)
-                implementation(libs.okhttp)
-                implementation(libs.coil.network.okhttp)
                 implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.androidx.lifecycle.service)
@@ -93,7 +84,6 @@ kotlin {
                 implementation(libs.androidx.media)
                 // 系统蓝牙探测在 API 36/37 上保留；音频聚焦交给 androidx.media。/ Keep the system Bluetooth probe on API 36/37; androidx.media owns the actual session.
                 implementation(libs.androidx.media3.session)
-                implementation(libs.ktor.client.okhttp)
             }
         }
 

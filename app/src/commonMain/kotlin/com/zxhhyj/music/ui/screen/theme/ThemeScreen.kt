@@ -1,10 +1,10 @@
 package com.zxhhyj.music.ui.screen.theme
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.domain.settings.DarkModeEnum
 import com.zxhhyj.music.domain.settings.ThemeModeEnum
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +50,7 @@ fun ThemeScreen() {
         topBar = {
             AppCenterTopBar(title = { Text(text = stringResource(Res.string.theme)) })
         }) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             item {
                 RoundColumn {

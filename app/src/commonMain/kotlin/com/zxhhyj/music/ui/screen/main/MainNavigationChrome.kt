@@ -3,11 +3,9 @@ package com.zxhhyj.music.ui.screen.main
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import com.zxhhyj.ui.basic.PanelState
 import com.zxhhyj.music.ui.navigation.HomeNavigationDestination
 import com.zxhhyj.music.ui.navigation.NavigationHistoryState
 import com.zxhhyj.music.ui.navigation.ScreenDestination
-import com.zxhhyj.music.ui.navigation.SearchScreenTabs
 
 /** 外壳控件和系统返回共用的状态。 / State shared by shell controls and system back. */
 internal data class MainNavigationChrome(
@@ -30,25 +28,17 @@ internal fun MainNavigationShell.observeNavigationChrome(
     compact: Boolean,
     privacyAgreed: Boolean,
 ): MainNavigationChrome {
-    val state = navigationState
-    val screen = when (val key = state.currentKey) {
-        ScreenDestination.MediaLibraryKey, ScreenDestination.MoreKey -> ScreenDestination.Main
-        ScreenDestination.SearchKey -> ScreenDestination.Search(SearchScreenTabs.Single)
-        else -> key
-    }
-    val homePage = if (state.currentTopLevelKey == ScreenDestination.MoreKey) {
-        HomeNavigationDestination.More
-    } else {
-        HomeNavigationDestination.MediaLib
-    }
-    val canPop = state.currentSubStack.size > 1
     val historyState by history.uiState.collectAsState(initial = history.currentUiState)
+    return navigationChrome(compact, privacyAgreed, historyState)
+}
 
-    val backBlocked = dialogs.isNotEmpty() || sheets.isNotEmpty() ||
-        playback.panelController.panelState == PanelState.EXPANDED || pageNavigationBlocker.blocked
-    val canNavigatePages = privacyAgreed && !backBlocked
-    val selectionBack = state.currentTopLevelKey == ScreenDestination.MediaLibraryKey &&
-        mediaLib.selectionActive
+internal fun MainNavigationShell.navigationChrome(
+    compact: Boolean,
+    privacyAgreed: Boolean,
+    historyState: NavigationHistoryState = history.currentUiState,
+): MainNavigationChrome {
+    val canPop = navigator.canPop
+    val blocked = pageBackBlocked
     val pageBack = if (compact) {
         canPop || historyState.canGoBackFromHome
     } else {
@@ -56,12 +46,12 @@ internal fun MainNavigationShell.observeNavigationChrome(
     }
 
     return MainNavigationChrome(
-        currentScreen = screen,
-        currentHome = homePage,
+        currentScreen = navigator.currentScreen,
+        currentHome = navigator.currentHome,
         canPop = canPop,
         history = historyState,
-        backBlocked = backBlocked || selectionBack,
-        canNavigatePages = canNavigatePages,
-        hasBackTarget = backBlocked || (canNavigatePages && (pageBack || selectionBack)),
+        backBlocked = blocked,
+        canNavigatePages = privacyAgreed && !blocked,
+        hasBackTarget = blocked || (privacyAgreed && pageBack),
     )
 }

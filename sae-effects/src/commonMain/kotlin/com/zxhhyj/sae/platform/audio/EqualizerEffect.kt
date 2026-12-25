@@ -1,6 +1,7 @@
 package com.zxhhyj.sae.platform.audio
 
 import com.zxhhyj.sae.platform.Equalizer
+import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -41,12 +42,21 @@ class EqualizerEffect : PcmEffect, Equalizer {
 
     override val id: String = ID
     override val params: List<EffectParam> = descriptor.params
+
+    @Volatile
     override var enabled: Boolean = true
 
+    @Volatile
     private var sampleRate: Int = 44_100
+
+    @Volatile
     private var channels: Int = 2
     private val levels = IntArray(BAND_FREQUENCIES.size)
+
+    @Volatile
     private var coefficients = Array(BAND_FREQUENCIES.size) { BiquadCoefficients.IDENTITY }
+
+    @Volatile
     private var states: Array<Array<BiquadState>> = emptyArray()
 
     override fun prepare(context: EffectContext) {
@@ -61,15 +71,16 @@ class EqualizerEffect : PcmEffect, Equalizer {
     override fun process(buffer: FloatArray, frames: Int) {
         if (!enabled || frames <= 0) return
         val localStates = states
-        if (localStates.isEmpty() || localStates[0].size < channels) return
+        val localChannels = channels
+        if (localStates.isEmpty() || localChannels <= 0 || localStates[0].size < localChannels) return
         val localCoefficients = coefficients
 
         for (frame in 0 until frames) {
-            val base = frame * channels
+            val base = frame * localChannels
             for (band in BAND_FREQUENCIES.indices) {
                 val coefficient = localCoefficients[band]
                 if (coefficient === BiquadCoefficients.IDENTITY) continue
-                for (channel in 0 until channels) {
+                for (channel in 0 until localChannels) {
                     val position = base + channel
                     val input = buffer[position]
                     val state = localStates[band][channel]
@@ -95,8 +106,9 @@ class EqualizerEffect : PcmEffect, Equalizer {
     }
 
     override fun setEnableEqualizer(enabled: Boolean) {
-        if (this.enabled && !enabled) reset()
+        val wasEnabled = this.enabled
         this.enabled = enabled
+        if (wasEnabled && !enabled) reset()
     }
 
     override fun setBandLevel(band: Int, level: Int) {

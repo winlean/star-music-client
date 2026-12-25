@@ -1,54 +1,78 @@
 package com.zxhhyj.music.ui.screen.play
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import kotlin.math.abs
 import com.kyant.shapes.RoundedRectangle
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_material_format_list_bulleted
 import com.zxhhyj.music.resources.ic_material_lyrics
-import com.zxhhyj.music.resources.lyric
-import com.zxhhyj.music.resources.playback_queue
 import com.zxhhyj.music.resources.ic_material_more_vert
+import com.zxhhyj.music.resources.img_nothing_cover_translucent
+import com.zxhhyj.music.resources.lyric
+import com.zxhhyj.music.resources.more
+import com.zxhhyj.music.resources.playback_queue
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 import com.zxhhyj.sae.domain.model.song.SongBean
-import com.zxhhyj.music.resources.more
-import androidx.compose.ui.text.style.TextOverflow
-import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.basic.AppIconButton
+import com.zxhhyj.ui.basic.Icon
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.theme.StarTheme
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
 /**
  * 手机/窄屏播放页：以播放器为根页面，底部只有「歌词 / 队列」两个入口；不再顶部放 Player/Lyric/Queue 三页签。
  *
- * 参考 Android 原版播放页：大封面 + 歌曲信息（含更多菜单）+ 进度条 + 大号播放控制，歌词/队列作为
- * 第二层页面，选中当前入口再点一次回到播放器。
- * Compact playback page: the player is the root, with only Lyric/Queue entries at the bottom instead of
- * the wide-screen style top tabs. Artwork + metadata (with overflow) + progress + large transport controls;
- * lyric/queue are second-level pages, tapping the active entry returns to the player.
+ * 竖屏（[showArtwork] = true）采用单一封面实例在「大封面播放器」与「顶部小封面摘要」之间直接插值联动，
+ * 参考 Apple Music 的阻尼弹簧物理与圆角/投影过渡，避免双图切换闪烁或生硬跳变。
  */
 @Composable
 internal fun MobilePlaybackContent(
@@ -59,28 +83,55 @@ internal fun MobilePlaybackContent(
     showArtwork: Boolean,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (state.compactTab) {
-                PlaybackTab.Player -> MobilePlayerPage(
-                    playback = playback,
-                    active = active,
-                    gutter = gutter,
-                    showArtwork = showArtwork,
-                )
-
-                PlaybackTab.Lyric, PlaybackTab.Queue -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                ) {
-                    MobileSongHeader(playback.song)
-                    PlaybackDetails(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        tab = state.compactTab,
-                        playback = playback,
-                        active = active,
-                    )
+        if (showArtwork) {
+            MobileArtworkLinkedStage(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                playback = playback,
+                state = state,
+                active = active,
+                gutter = gutter,
+            )
+        } else {
+            // 横屏等矮窗口省略封面，使用自然减速曲线切换信息区与歌词/队列。
+            val naturalEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            AnimatedContent(
+                targetState = state.compactTab == PlaybackTab.Player,
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                transitionSpec = {
+                    val toPlayer = targetState
+                    (fadeIn(tween(280, easing = naturalEase)) +
+                        slideInVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { h -> (h / 14) * if (toPlayer) -1 else 1 }) togetherWith
+                        (fadeOut(tween(180, easing = naturalEase)) +
+                            slideOutVertically(tween(240, easing = naturalEase)) { h -> (h / 16) * if (toPlayer) 1 else -1 })
+                },
+                label = "playback_mobile_compact_height",
+            ) { isPlayer ->
+                if (isPlayer) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md, Alignment.CenterVertically),
+                    ) {
+                        MobileSongMetadata(playback.song)
+                        PlaybackProgress(playback, active)
+                        PlaybackControls(playback, active)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                    ) {
+                        MobileSongHeader(playback.song)
+                        PlaybackDetails(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            tab = state.compactTab,
+                            playback = playback,
+                            active = active,
+                        )
+                    }
                 }
             }
         }
@@ -92,46 +143,152 @@ internal fun MobilePlaybackContent(
     }
 }
 
+/**
+ * 封面到封面的单实例联动舞台：
+ * - progress = 0f：大封面居中 + 底部标题/进度/控制栏
+ * - progress = 1f：小封面收起至左上角 + 右侧标题 + 下方歌词/队列
+ * 退出详情页时保留 [lastDetailTab]，保证淡出期间内容不会突然变空。
+ */
 @Composable
-private fun MobilePlayerPage(
+private fun MobileArtworkLinkedStage(
+    modifier: Modifier,
     playback: PlaybackSnapshot,
+    state: PlaybackPageState,
     active: Boolean,
     gutter: Dp,
-    showArtwork: Boolean,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // 横屏等矮窗口（窗口高度档位 Compact）省略封面，把高度留给信息与控件。
-        // Compact window height (landscape) drops the artwork to keep room for metadata and controls.
-        val artworkSize = minOf(maxWidth, maxHeight * 0.52f)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (showArtwork) Arrangement.SpaceBetween else Arrangement.Center,
-        ) {
-            if (showArtwork) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppAsyncImage(
-                        modifier = Modifier
-                            .size(artworkSize)
-                            .clip(RoundedRectangle(StarTheme.shapes.cornerRadius)),
-                        data = playback.song?.coverUrl,
+    val isPlayer = state.compactTab == PlaybackTab.Player
+    var lastDetailTab by remember { mutableStateOf(PlaybackTab.Lyric) }
+    if (!isPlayer) {
+        lastDetailTab = state.compactTab
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (isPlayer) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+        label = "mobile_artwork_link_progress",
+    )
+    val playScale by animateFloatAsState(
+        targetValue = if (playback.paused) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+        label = "mobile_artwork_play_scale",
+    )
+    val largeElevation by animateDpAsState(
+        targetValue = if (playback.paused) 6.dp else 18.dp,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+        label = "mobile_artwork_play_elevation",
+    )
+    val verticalPadding = StarTheme.spacing.sm
+    val sectionGap = StarTheme.spacing.md
+    val smallSize = StarTheme.sizes.detailBadge
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val detailsVisible by remember { derivedStateOf { progress > 0.01f } }
+    val controlsVisible by remember { derivedStateOf { progress < 0.99f } }
+    var controlsHeightPx by remember { mutableIntStateOf(0) }
+    val controlsHeight = if (controlsHeightPx > 0) with(density) { controlsHeightPx.toDp() } else 216.dp
+
+    BoxWithConstraints(modifier = modifier.clipToBounds()) {
+        val contentWidth = (maxWidth - gutter * 2).coerceAtLeast(0.dp)
+        val contentHeight = (maxHeight - verticalPadding * 2).coerceAtLeast(0.dp)
+        val largeAreaHeight = (contentHeight - controlsHeight).coerceAtLeast(smallSize)
+        val largeSize = minOf(contentWidth, contentHeight * 0.52f, largeAreaHeight - sectionGap)
+            .coerceAtLeast(smallSize)
+
+        val largeX = (maxWidth - largeSize) / 2f
+        val largeY = verticalPadding + ((largeAreaHeight - largeSize) / 2f).coerceAtLeast(0.dp)
+        val smallX = gutter
+        val smallY = verticalPadding
+
+        val arcDrop = minOf(28.dp, abs((largeY - smallY).value).dp * 0.22f)
+        val largeRadius = StarTheme.shapes.cornerRadius
+
+        val detailsTop = verticalPadding + smallSize + sectionGap
+        val detailsHeight = (contentHeight - smallSize - sectionGap).coerceAtLeast(0.dp)
+
+        // 详情页头部标题（位于小封面右侧）
+        if (!isPlayer || detailsVisible) {
+            Box(
+                modifier = Modifier
+                    .offset(x = gutter + smallSize + sectionGap, y = verticalPadding)
+                    .size(
+                        width = (contentWidth - smallSize - sectionGap).coerceAtLeast(0.dp),
+                        height = smallSize,
                     )
-                }
+                    .graphicsLayer {
+                        val t = progress.coerceIn(0f, 1f)
+                        alpha = ((t - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                        translationY = 14.dp.toPx() * (1f - t)
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                MobileSongMetadata(playback.song)
             }
+            // 歌词 / 队列内容区；内部仍保留左右滑动切换动画
+            PlaybackDetails(
+                modifier = Modifier
+                    .offset(x = gutter, y = detailsTop)
+                    .size(width = contentWidth, height = detailsHeight)
+                    .graphicsLayer {
+                        val t = progress.coerceIn(0f, 1f)
+                        alpha = ((t - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                        translationY = 28.dp.toPx() * (1f - t)
+                    },
+                tab = if (!isPlayer) state.compactTab else lastDetailTab,
+                playback = playback,
+                active = active,
+            )
+        }
+
+        // 播放器底部信息、进度条与控制栏
+        if (isPlayer || controlsVisible) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = gutter, vertical = verticalPadding)
+                    .onSizeChanged { controlsHeightPx = it.height }
+                    .graphicsLayer {
+                        val t = progress.coerceIn(0f, 1f)
+                        alpha = (1f - t * 1.8f).coerceIn(0f, 1f)
+                        translationY = 22.dp.toPx() * t
+                    },
+                verticalArrangement = Arrangement.spacedBy(sectionGap),
             ) {
                 MobileSongMetadata(playback.song)
                 PlaybackProgress(playback, active)
                 PlaybackControls(playback, active)
             }
         }
+
+        // 保持封面测量尺寸和 Coil 请求不变。图层绕中心缩放，按视觉尺寸补偿位置、圆角与阴影。
+        AppAsyncImage(
+            modifier = Modifier
+                .size(largeSize)
+                .graphicsLayer {
+                    val t = progress.coerceIn(0f, 1f)
+                    val side = lerp(largeSize, smallSize, t)
+                    val ratio = side / largeSize
+                    val centerShift = (side - largeSize) / 2f
+                    val x = lerp(largeX, smallX, t) + centerShift
+                    val y = lerp(largeY, smallY, t) + centerShift + arcDrop * (4f * t * (1f - t))
+                    translationX = if (layoutDirection == LayoutDirection.Ltr) x.toPx() else -x.toPx()
+                    translationY = y.toPx()
+                    scaleX = ratio * (playScale + (1f - playScale) * t)
+                    scaleY = scaleX
+                    shape = RoundedRectangle(lerp(largeRadius, 10.dp, t) / ratio)
+                    shadowElevation = lerp(largeElevation, 4.dp, t).toPx() / ratio
+                    ambientShadowColor = Color.Black.copy(alpha = 0.45f)
+                    spotShadowColor = Color.Black.copy(alpha = 0.55f)
+                    clip = true
+                },
+            data = playback.song?.coverUrl,
+            placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+            onClick = if (!isPlayer) {
+                { state.select(PlaybackTab.Player) }
+            } else {
+                null
+            },
+        )
     }
 }
 
@@ -141,7 +298,6 @@ private fun MobilePlaybackNavigation(
     onSelect: (PlaybackTab) -> Unit,
     gutter: Dp,
 ) {
-    val colors = StarTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -179,6 +335,11 @@ private fun MobilePlaybackTab(
     onClick: () -> Unit,
 ) {
     val colors = StarTheme.colors
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) colors.onSurface else colors.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "mobile_playback_tab_tint",
+    )
     // 整个页签是圆角矩形热区：ripple 铺满页签，只是四个角带圆角，不缩成圆形。
     // Each tab is a rounded-rect hit area: the ripple fills the tab, only its corners are rounded.
     Row(
@@ -192,13 +353,13 @@ private fun MobilePlaybackTab(
         Icon(
             imageVector = vectorResource(icon),
             contentDescription = contentDescription,
-            tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
+            tint = iconTint,
             modifier = Modifier.size(StarTheme.sizes.iconDefault),
         )
     }
 }
 
-/** 移动端歌曲摘要：小封面 + 标题/歌手 + 更多菜单（歌词 / 队列页顶部）。 */
+/** 移动端歌曲摘要：小封面 + 标题/歌手 + 更多菜单（矮窗口歌词 / 队列页顶部）。 */
 @Composable
 private fun MobileSongHeader(song: SongBean?) {
     Row(
@@ -209,8 +370,9 @@ private fun MobileSongHeader(song: SongBean?) {
         AppAsyncImage(
             modifier = Modifier
                 .size(StarTheme.sizes.detailBadge)
-                .clip(RoundedRectangle(StarTheme.shapes.cornerRadius)),
+                .clip(RoundedRectangle(10.dp)),
             data = song?.coverUrl,
+            placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
         )
         MobileSongMetadata(song, Modifier.weight(1f))
     }
@@ -247,8 +409,8 @@ private fun MobileSongMetadata(song: SongBean?, modifier: Modifier = Modifier) {
         }
         AppIconButton(
             onClick = { song?.let { actions.showSongPanel(it) } },
+            modifier = Modifier.size(StarTheme.sizes.buttonMinHeight),
             enabled = song != null,
-            modifier = Modifier.size(StarTheme.sizes.actionLarge),
         ) {
             Icon(
                 imageVector = vectorResource(Res.drawable.ic_material_more_vert),

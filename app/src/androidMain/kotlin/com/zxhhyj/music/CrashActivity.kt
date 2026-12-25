@@ -1,23 +1,19 @@
 package com.zxhhyj.music
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import com.zxhhyj.ui.basic.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalContext
+import com.zxhhyj.music.platform.PlatformEdgeToEdge
+import com.zxhhyj.music.platform.enableMusicEdgeToEdge
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.crash_info
 import com.zxhhyj.music.ui.theme.StarMusicTheme
@@ -49,12 +45,12 @@ class CrashActivity : ComponentActivity() {
         }
     }
 
-    @SuppressLint("ResourceAsColor")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableMusicEdgeToEdge()
         setContent {
             StarMusicTheme {
-                EdgeToEdgeTransparent()
+                PlatformEdgeToEdge(light = !isSystemInDarkMode)
                 AppScaffold(
                     topBar = {
                         AppCenterTopBar(title = { Text(text = stringResource(Res.string.crash_info)) })
@@ -62,10 +58,10 @@ class CrashActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(StarTheme.colors.background)
-                        .systemBarsPadding()
+                        .safeDrawingPadding()
                         .clipToBounds()
-                ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                ) { insets ->
+                    MusicLazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = insets) {
                         item {
                             RoundColumn {
                                 ItemTint {
@@ -79,20 +75,4 @@ class CrashActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * 透明系统栏（原实现：在 composition 里对 Activity 调用 enableEdgeToEdge(android.R.color.transparent)）。
-     */
-    @Composable
-    private fun EdgeToEdgeTransparent() {
-        val activity = LocalContext.current as? ComponentActivity ?: this
-        val dark = isSystemInDarkMode
-        LaunchedEffect(activity, dark) {
-            val style = if (dark) {
-                SystemBarStyle.dark(android.R.color.transparent)
-            } else {
-                SystemBarStyle.light(android.R.color.transparent, android.R.color.transparent)
-            }
-            activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-        }
-    }
 }

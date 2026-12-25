@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.data.media.StarMusicCloudApi
 import com.zxhhyj.music.domain.auth.AuthController
 import com.zxhhyj.music.domain.library.MediaDownloadController
@@ -43,11 +43,9 @@ import com.zxhhyj.music.resources.auth_error_missing_token
 import com.zxhhyj.music.resources.auth_error_register_failed
 import com.zxhhyj.music.resources.auth_error_storage_failed
 import com.zxhhyj.music.resources.auth_error_verification_failed
-import com.zxhhyj.music.resources.back
 import com.zxhhyj.music.resources.email
 import com.zxhhyj.music.resources.login
 import com.zxhhyj.music.resources.logout
-import com.zxhhyj.music.resources.music_server_url
 import com.zxhhyj.music.resources.password
 import com.zxhhyj.music.resources.register_account
 import com.zxhhyj.music.resources.star_music_cloud
@@ -64,12 +62,10 @@ import com.zxhhyj.music.resources.star_music_cloud_sync_success
 import com.zxhhyj.music.resources.star_music_cloud_syncing
 import com.zxhhyj.music.resources.star_music_cloud_traffic
 import com.zxhhyj.music.resources.verification_code
-import com.zxhhyj.music.resources.verify_and_login
 import com.zxhhyj.music.ui.feature.PlatformCloudUploadAction
 import com.zxhhyj.music.ui.feature.cloudUploadInProgress
 import com.zxhhyj.music.ui.screen.settings.SettingsField
 import com.zxhhyj.music.ui.screen.settings.SettingsSection
-import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.sae.domain.model.media.ScanResult
 import com.zxhhyj.ui.basic.AppCenterTopBar
 import com.zxhhyj.ui.basic.AppScaffold
@@ -81,28 +77,83 @@ import com.zxhhyj.ui.theme.StarTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.zxhhyj.music.resources.account_back_to_login
+import com.zxhhyj.music.resources.account_email_invalid
+import com.zxhhyj.music.resources.account_have_account
+import com.zxhhyj.music.resources.account_login_title
+import com.zxhhyj.music.resources.account_no_account
+import com.zxhhyj.music.resources.account_register_title
+import com.zxhhyj.music.resources.account_send_code
+import com.zxhhyj.music.resources.account_verify_and_register
+import com.zxhhyj.music.resources.account_verify_email
+import com.zxhhyj.music.resources.account_verify_hint
+import com.zxhhyj.music.resources.ic_app_logo
+import com.zxhhyj.ui.basic.AppCard
+import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.StarSegmentedControl
+import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
+import org.jetbrains.compose.resources.painterResource
+
+
+private enum class AccountMode { Login, Register }
+
+/** 只做基本格式检查，最终由服务端校验。 / Basic shape check only; the server remains authoritative. */
+private fun isValidEmail(value: String): Boolean {
+    val trimmed = value.trim()
+    val at = trimmed.indexOf('@')
+    return at > 0 && at < trimmed.lastIndex && trimmed.none(Char::isWhitespace)
+}
 
 /**
- * 账号页：登录 / 注册 / 验证码，以及登录后的云曲库入口。
+ * 账号页：未登录时只有登录 / 注册两种模式；邮箱验证码是注册的第二步。
+ * 登录页只输入邮箱和密码，API 地址等部署信息不再出现在用户界面里。
  *
- * 布局按设置页的规矩来——`SettingsSection` 负责卡片内边距，字段由 `SettingsField` 提供「标签 + 输入框」，
- * 纵向节奏统一交给分组的 `spacedBy`；这样每个字段、按钮、提示的左边缘都在同一条线上，
- * 也不会出现两个输入框贴在一起的情况。
- * Sections own the card padding, `SettingsField` owns label + input, so every control shares one left edge.
+ * Account screen: signed out shows only sign-in / sign-up; the email code is the second registration step.
+ * The login form only asks for email and password — deployment details such as the API address are internal.
  */
 @Composable
 fun AccountScreen() {
     val scope = rememberCoroutineScope()
-    var email by rememberComponentState("account_email") { SettingsController.LastLoginEmail }
+    var email by rememberSaveable { mutableStateOf(SettingsController.LastLoginEmail) }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    var mode by rememberSaveable { mutableStateOf(AccountMode.Login) }
     val busy = AuthController.busy
     val error = AuthController.error
     val stage = AuthController.stage
     val user = AuthController.user
+    var quotaRefreshSignal by remember(user?.sub) { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         if (AuthController.user == null) AuthController.restoreSession()
+    }
+    LaunchedEffect(user != null) {
+        if (user != null) {
+            password = ""
+            code = ""
+        }
+    }
+
+    fun clearError() {
+        if (AuthController.error != null) AuthController.clearError()
+    }
+
+    fun switchToLogin() {
+        clearError()
+        if (AuthController.stage == LoginStage.CODE) AuthController.resetFlow()
+        code = ""
+        mode = AccountMode.Login
     }
 
     AppScaffold(
@@ -111,104 +162,357 @@ fun AccountScreen() {
             AppCenterTopBar(title = { Text(text = stringResource(Res.string.account)) })
         },
     ) { insets ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = insets,
-        ) {
-            item(key = "account") {
-                SettingsSection(stringResource(Res.string.account_info)) {
-                    AccountHeader(
-                        title = user?.email ?: stringResource(Res.string.account_not_logged_in),
-                        subtitle = user?.sub?.let { stringResource(Res.string.account_user_id, it) },
-                        signedIn = user != null,
-                        logoutEnabled = !busy && !cloudUploadInProgress,
-                        onLogout = { scope.launch { AuthController.logout() } },
-                    )
-                }
-            }
-
-            if (user == null) {
-                item(key = "login") {
-                    SettingsSection(stringResource(Res.string.login)) {
-                        Text(
-                            text = stringResource(Res.string.star_music_cloud_sign_in_hint),
-                            style = StarTheme.typography.caption,
-                            color = StarTheme.colors.onSurfaceVariant,
-                        )
-                        SettingsField(
-                            label = stringResource(Res.string.music_server_url),
-                            value = SettingsController.MusicServerUrl,
-                            onValueChange = { SettingsController.MusicServerUrl = it },
-                            enabled = !busy && stage == LoginStage.CREDENTIALS,
-                        )
-
-                        when (stage) {
-                            LoginStage.CREDENTIALS, LoginStage.LOGGED_IN -> CredentialFields(
-                                email = email,
-                                onEmailChange = { email = it },
-                                password = password,
-                                onPasswordChange = { password = it },
-                                busy = busy,
-                                onSubmit = {
-                                    scope.launch {
-                                        if (AuthController.login(email, password)) {
-                                            password = ""
-                                        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            MusicLazyColumn(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+                contentPadding = insets,
+            ) {
+                if (user == null) {
+                    item(key = "auth-hero") {
+                        AuthHero(mode = mode, stage = stage)
+                    }
+                    item(key = "auth-form") {
+                        AuthFormCard(
+                            mode = mode,
+                            stage = stage,
+                            email = email,
+                            password = password,
+                            code = code,
+                            busy = busy,
+                            error = error,
+                            onEmailChange = { email = it; clearError() },
+                            onPasswordChange = { password = it; clearError() },
+                            onCodeChange = { code = it; clearError() },
+                            onModeChange = { next ->
+                                clearError()
+                                if (AuthController.stage == LoginStage.CODE) {
+                                    AuthController.resetFlow()
+                                    code = ""
+                                }
+                                mode = next
+                            },
+                            onLogin = {
+                                scope.launch {
+                                    if (AuthController.login(email.trim(), password)) password = ""
+                                }
+                            },
+                            onSendCode = { scope.launch { AuthController.register(email.trim(), password) } },
+                            onVerify = {
+                                scope.launch {
+                                    if (AuthController.verify(code.trim(), password)) {
+                                        code = ""
+                                        password = ""
                                     }
+                                }
+                            },
+                            onBackToLogin = ::switchToLogin,
+                        )
+                    }
+                    item(key = "auth-form-bottom") {
+                        Spacer(modifier = Modifier.height(StarTheme.spacing.xl))
+                    }
+                } else {
+                    item(key = "account") {
+                        SettingsSection(stringResource(Res.string.account_info)) {
+                            AccountHeader(
+                                title = user.email ?: stringResource(Res.string.account_not_logged_in),
+                                subtitle = stringResource(Res.string.account_user_id, user.sub),
+                                signedIn = true,
+                                logoutEnabled = !busy && !cloudUploadInProgress,
+                                onLogout = {
+                                    mode = AccountMode.Login
+                                    password = ""
+                                    code = ""
+                                    scope.launch { AuthController.logout() }
                                 },
-                                onRegister = { scope.launch { AuthController.register(email, password) } },
                             )
-
-                            LoginStage.CODE -> VerificationFields(
-                                password = password,
-                                onPasswordChange = { password = it },
-                                code = code,
-                                onCodeChange = { code = it },
-                                busy = busy,
-                                onSubmit = {
-                                    scope.launch {
-                                        if (AuthController.verify(code, password)) {
-                                            code = ""
-                                            password = ""
-                                        }
-                                    }
-                                },
-                                onBack = { AuthController.resetFlow() },
-                            )
-                        }
-
-                        error?.let {
-                            Text(
-                                text = it.displayText(),
-                                style = StarTheme.typography.caption,
-                                color = StarTheme.colors.error,
-                            )
-                        }
-
-                        if (busy) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                CircularProgressIndicator()
-                            }
                         }
                     }
+                    item(key = "membership") {
+                        MembershipSection(
+                            userId = user.sub,
+                            onMembershipUpdated = { quotaRefreshSignal++ },
+                        )
+                    }
+                    item(key = "cloud") { CloudLibrarySection(user.sub, quotaRefreshSignal) }
                 }
-            }
-
-            if (user != null) {
-                item(key = "cloud") { CloudLibrarySection(user.sub) }
             }
         }
     }
 }
 
-/** 账号卡片的头部：邮箱 + 账号 ID 在左，退出登录在右，两者垂直居中对齐。 */
+@Composable
+private fun AuthHero(mode: AccountMode, stage: LoginStage) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = adaptiveContentHorizontalPadding)
+            .padding(top = StarTheme.spacing.xl, bottom = StarTheme.spacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppCard(
+            modifier = Modifier.size(72.dp),
+            shape = StarTheme.shapes.brand,
+            backgroundColor = StarTheme.colors.primary,
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.ic_app_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(modifier = Modifier.height(StarTheme.spacing.md))
+        Text(
+            text = stringResource(
+                when {
+                    stage == LoginStage.CODE -> Res.string.account_verify_email
+                    mode == AccountMode.Register -> Res.string.account_register_title
+                    else -> Res.string.account_login_title
+                }
+            ),
+            style = StarTheme.typography.pageTitle,
+            color = StarTheme.colors.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(StarTheme.spacing.xs))
+        Text(
+            text = stringResource(Res.string.star_music_cloud_sign_in_hint),
+            style = StarTheme.typography.caption,
+            color = StarTheme.colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun AuthFormCard(
+    mode: AccountMode,
+    stage: LoginStage,
+    email: String,
+    password: String,
+    code: String,
+    busy: Boolean,
+    error: AuthError?,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
+    onModeChange: (AccountMode) -> Unit,
+    onLogin: () -> Unit,
+    onSendCode: () -> Unit,
+    onVerify: () -> Unit,
+    onBackToLogin: () -> Unit,
+) {
+    val emailInvalid = email.isNotBlank() && !isValidEmail(email)
+    RoundColumn {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = StarTheme.spacing.lg, vertical = StarTheme.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+        ) {
+            if (stage == LoginStage.CODE) {
+                VerificationFields(
+                    email = email,
+                    password = password,
+                    code = code,
+                    busy = busy,
+                    onCodeChange = onCodeChange,
+                    onVerify = onVerify,
+                    onBackToLogin = onBackToLogin,
+                )
+            } else {
+                StarSegmentedControl(
+                    items = AccountMode.entries,
+                    selected = mode,
+                    onSelect = onModeChange,
+                    enabled = { !busy },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { tab ->
+                        stringResource(
+                            if (tab == AccountMode.Login) Res.string.login else Res.string.register_account
+                        )
+                    },
+                )
+                when (mode) {
+                    AccountMode.Login -> LoginFields(
+                        email = email,
+                        emailInvalid = emailInvalid,
+                        password = password,
+                        busy = busy,
+                        onEmailChange = onEmailChange,
+                        onPasswordChange = onPasswordChange,
+                        onLogin = onLogin,
+                        onGoRegister = { onModeChange(AccountMode.Register) },
+                    )
+
+                    AccountMode.Register -> RegisterFields(
+                        email = email,
+                        emailInvalid = emailInvalid,
+                        password = password,
+                        busy = busy,
+                        onEmailChange = onEmailChange,
+                        onPasswordChange = onPasswordChange,
+                        onSendCode = onSendCode,
+                        onGoLogin = onBackToLogin,
+                    )
+                }
+            }
+
+            error?.let {
+                Text(
+                    text = it.displayText(),
+                    style = StarTheme.typography.caption,
+                    color = StarTheme.colors.error,
+                )
+            }
+
+            if (busy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginFields(
+    email: String,
+    emailInvalid: Boolean,
+    password: String,
+    busy: Boolean,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onLogin: () -> Unit,
+    onGoRegister: () -> Unit,
+) {
+    SettingsField(
+        label = stringResource(Res.string.email),
+        value = email,
+        onValueChange = onEmailChange,
+        keyboardType = KeyboardType.Email,
+        isError = emailInvalid,
+        description = if (emailInvalid) stringResource(Res.string.account_email_invalid) else null,
+        enabled = !busy,
+    )
+    SettingsField(
+        label = stringResource(Res.string.password),
+        value = password,
+        onValueChange = onPasswordChange,
+        isSecret = true,
+        enabled = !busy,
+    )
+    Button(
+        enabled = !busy && !emailInvalid && email.isNotBlank() && password.isNotBlank(),
+        onClick = onLogin,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.login))
+    }
+    TextButton(
+        enabled = !busy,
+        onClick = onGoRegister,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.account_no_account), style = StarTheme.typography.caption)
+    }
+}
+
+@Composable
+private fun RegisterFields(
+    email: String,
+    emailInvalid: Boolean,
+    password: String,
+    busy: Boolean,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onSendCode: () -> Unit,
+    onGoLogin: () -> Unit,
+) {
+    SettingsField(
+        label = stringResource(Res.string.email),
+        value = email,
+        onValueChange = onEmailChange,
+        keyboardType = KeyboardType.Email,
+        isError = emailInvalid,
+        description = if (emailInvalid) stringResource(Res.string.account_email_invalid) else null,
+        enabled = !busy,
+    )
+    SettingsField(
+        label = stringResource(Res.string.password),
+        value = password,
+        onValueChange = onPasswordChange,
+        isSecret = true,
+        description = stringResource(Res.string.account_password_minimum),
+        enabled = !busy,
+    )
+    Button(
+        enabled = !busy && !emailInvalid && email.isNotBlank() && password.length >= 12,
+        onClick = onSendCode,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.account_send_code))
+    }
+    TextButton(
+        enabled = !busy,
+        onClick = onGoLogin,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.account_have_account), style = StarTheme.typography.caption)
+    }
+}
+
+@Composable
+private fun VerificationFields(
+    email: String,
+    password: String,
+    code: String,
+    busy: Boolean,
+    onCodeChange: (String) -> Unit,
+    onVerify: () -> Unit,
+    onBackToLogin: () -> Unit,
+) {
+    Text(
+        text = stringResource(Res.string.account_verify_hint, email),
+        style = StarTheme.typography.caption,
+        color = StarTheme.colors.onSurfaceVariant,
+    )
+    SettingsField(
+        label = stringResource(Res.string.verification_code),
+        value = code,
+        onValueChange = onCodeChange,
+        keyboardType = KeyboardType.NumberPassword,
+        enabled = !busy,
+    )
+    Button(
+        enabled = !busy && code.length == 6 && password.length >= 12,
+        onClick = onVerify,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.account_verify_and_register))
+    }
+    TextButton(
+        enabled = !busy,
+        onClick = onBackToLogin,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(Res.string.account_back_to_login), style = StarTheme.typography.caption)
+    }
+}
+
+/** 账号卡片的头部：邮箱 + 账号 ID 在左，退出登录在右。 / Account header: email + ID on the left, sign out on the right. */
 @Composable
 private fun AccountHeader(
     title: String,
-    subtitle: String?,
+    subtitle: String,
     signedIn: Boolean,
     logoutEnabled: Boolean,
     onLogout: () -> Unit,
@@ -227,15 +531,13 @@ private fun AccountHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = StarTheme.typography.caption,
-                    color = StarTheme.colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = subtitle,
+                style = StarTheme.typography.caption,
+                color = StarTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (signedIn) {
             Spacer(Modifier.width(StarTheme.spacing.sm))
@@ -247,88 +549,7 @@ private fun AccountHeader(
 }
 
 @Composable
-private fun CredentialFields(
-    email: String,
-    onEmailChange: (String) -> Unit,
-    password: String,
-    onPasswordChange: (String) -> Unit,
-    busy: Boolean,
-    onSubmit: () -> Unit,
-    onRegister: () -> Unit,
-) {
-    SettingsField(
-        label = stringResource(Res.string.email),
-        value = email,
-        onValueChange = onEmailChange,
-        keyboardType = KeyboardType.Email,
-        enabled = !busy,
-    )
-    SettingsField(
-        label = stringResource(Res.string.password),
-        value = password,
-        onValueChange = onPasswordChange,
-        isSecret = true,
-        description = stringResource(Res.string.account_password_minimum),
-        enabled = !busy,
-    )
-    Button(
-        enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-        onClick = onSubmit,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(Res.string.login))
-    }
-    TextButton(
-        enabled = !busy && email.isNotBlank() && password.length >= 12,
-        onClick = onRegister,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(Res.string.register_account), style = StarTheme.typography.caption)
-    }
-}
-
-@Composable
-private fun VerificationFields(
-    password: String,
-    onPasswordChange: (String) -> Unit,
-    code: String,
-    onCodeChange: (String) -> Unit,
-    busy: Boolean,
-    onSubmit: () -> Unit,
-    onBack: () -> Unit,
-) {
-    SettingsField(
-        label = stringResource(Res.string.password),
-        value = password,
-        onValueChange = onPasswordChange,
-        isSecret = true,
-        enabled = !busy,
-    )
-    SettingsField(
-        label = stringResource(Res.string.verification_code),
-        value = code,
-        onValueChange = onCodeChange,
-        keyboardType = KeyboardType.NumberPassword,
-        enabled = !busy,
-    )
-    Button(
-        enabled = !busy && code.length == 6 && password.length >= 12,
-        onClick = onSubmit,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(Res.string.verify_and_login))
-    }
-    TextButton(
-        enabled = !busy,
-        onClick = onBack,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(Res.string.back), style = StarTheme.typography.caption)
-    }
-}
-
-@Composable
-private fun CloudLibrarySection(userId: String) {
+private fun CloudLibrarySection(userId: String, refreshSignal: Int = 0) {
     val scope = rememberCoroutineScope()
     val sources by MediaLibraryController.sources.collectAsState()
     val states by MediaLibraryController.states.collectAsState()
@@ -362,7 +583,7 @@ private fun CloudLibrarySection(userId: String) {
         }
     }
 
-    LaunchedEffect(userId) { reloadQuota() }
+    LaunchedEffect(userId, refreshSignal) { reloadQuota() }
     val syncing = requesting || state?.status == MediaLibraryController.STATUS_SYNCING
 
     SettingsSection(stringResource(Res.string.star_music_cloud)) {

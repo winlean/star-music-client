@@ -67,7 +67,10 @@ class MainNavigator(
         if (!canPop) return false
         captureAppTopBarProgress()
         popCurrent()
-        notifyPagesChanged()
+        // 页面内的关闭 / 返回按钮同样是一次回退：对齐历史，而不是把回退后的页面记成新访问。
+        // An in-page close/back is also a backward step: align history instead of recording the result as a new visit.
+        history.recordBack()
+        onPagesChanged()
         return true
     }
 
@@ -101,7 +104,13 @@ class MainNavigator(
                 true
             }
         }
-        if (changed) notifyPagesChanged()
+        if (changed) {
+            // 弹出多页也是回退，不能追加一条历史访问（否则宽屏顶栏的「后退」会回到已退出页面）。
+            // Popping multiple pages is still a backward step; appending a visit would make the wide top-bar
+            // Back button return to the page that was just exited.
+            history.recordBack()
+            onPagesChanged()
+        }
         return changed
     }
 
@@ -138,8 +147,9 @@ class MainNavigator(
      * Sidebar switch: top-level entries such as search/playlists switch to their own stack, everything else is pushed
      * onto the current sub-stack.
      *
-     * 已在该顶层时只退回它的根页，保留根条目的滚动与输入状态。
-     * When already on that top level, only pop back to its root so scroll and input state are kept.
+     * 顶层入口始终回到它的根页：从其他页签切回、或再次点击当前页签，都不会停留在上次的二级页面。
+     * A top-level entry always returns to its root: switching back from another tab or clicking the current tab
+     * never reopens the secondary page that was left there.
      */
     fun showScreen(destination: ScreenDestination) {
         val target = topLevelKeyOf(destination)
@@ -148,23 +158,23 @@ class MainNavigator(
             return
         }
         captureAppTopBarProgress()
-        val changed = if (state.currentTopLevelKey == target) {
-            popCurrentToRoot()
-        } else {
-            switchTopLevel(target)
+        var changed = false
+        if (state.currentTopLevelKey != target) {
+            changed = switchTopLevel(target)
         }
+        if (popCurrentToRoot()) changed = true
         if (changed) notifyPagesChanged()
     }
 
-    /** 首页标签切换：切到对应顶层栈；已在该标签时只退回它的根页。 / Home-tab switch: switch to the top-level stack, or pop its current sub-stack to root. */
+    /** 首页标签切换：切到对应顶层栈并回到根页，不保留它的二级页面。 / Home-tab switch: select the stack and return to its root. */
     fun showHome(destination: HomeNavigationDestination) {
         val target = topLevelKeyOf(destination)
         captureAppTopBarProgress()
-        val changed = if (state.currentTopLevelKey == target) {
-            popCurrentToRoot()
-        } else {
-            switchTopLevel(target)
+        var changed = false
+        if (state.currentTopLevelKey != target) {
+            changed = switchTopLevel(target)
         }
+        if (popCurrentToRoot()) changed = true
         if (changed) notifyPagesChanged()
     }
 

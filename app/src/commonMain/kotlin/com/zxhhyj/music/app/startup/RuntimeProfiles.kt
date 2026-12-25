@@ -11,6 +11,9 @@ import com.zxhhyj.sae.data.media.provider.local.LocalMediaSourceProviderFactory
 import com.zxhhyj.music.domain.library.MediaCatalogState
 import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.domain.library.backfillCachedPlaybackMetadata
+import com.zxhhyj.music.data.media.cache.clearLegacyEmbeddedLocalArtwork
+import com.zxhhyj.music.domain.settings.SettingsController
+import com.zxhhyj.sae.domain.model.media.ScanResult
 import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
 import com.zxhhyj.sae.domain.model.media.LocalMediaSource
 import com.zxhhyj.sae.domain.model.media.MediaItem
@@ -22,6 +25,7 @@ import com.zxhhyj.music.domain.stats.PlaybackStatsTracker
 import com.zxhhyj.sae.platform.MusicPlayer
 import com.zxhhyj.music.data.media.SaeRuntime
 import com.zxhhyj.sae.platform.PlaybackTuning
+import com.zxhhyj.sae.platform.audio.ResamplerQuality
 import com.zxhhyj.music.platform.PlatformHooks
 import com.zxhhyj.music.platform.PlatformLog
 import com.zxhhyj.music.platform.mediaLibrary
@@ -82,17 +86,36 @@ internal fun createRuntimePlan(
 }
 
 private val settingsStartup = RuntimeStartup(StartupPipeline.SETTINGS, StartupOrder.Settings) {
+    PlatformLog.d("Startup", "settings: database start")
     graph.database.initialize()
+    PlatformLog.d("Startup", "settings: database done")
     preloadKeyValueStores()
+    PlatformLog.d("Startup", "settings: key-value preload done")
     graph.player.restoreAudioSettings()
 }
 
 private val libraryStartup = RuntimeStartup(StartupPipeline.LIBRARY, StartupOrder.Library) { graph.library.ensureLoaded() }
 
 private val mediaIndexStartup = RuntimeStartup(StartupPipeline.MEDIA_INDEX, StartupOrder.MediaIndex) {
+    val legacyArtwork = clearLegacyEmbeddedLocalArtwork()
+    if (legacyArtwork > 0) {
+        SettingsController.PendingLocalCoverRescan = true
+    }
     MediaLibraryController.initializeIndex(scope)
+    PlatformLog.d("MediaIndex", "index initialized")
     val backfilled = backfillCachedPlaybackMetadata()
+    PlatformLog.d("MediaIndex", "backfill complete")
     if (backfilled > 0) PlatformLog.d("RemoteMetadata", "backfilled $backfilled cached items")
+    if (SettingsController.PendingLocalCoverRescan) {
+        PlatformLog.d("MediaIndex", "pending local cover rescan (cleared=$legacyArtwork); rescanning")
+        scope.launch {
+            val result = MediaLibraryController.scan(MediaLibraryController.PROVIDER_LOCAL, fullRescan = true)
+            if (result is ScanResult.Committed) {
+                SettingsController.PendingLocalCoverRescan = false
+            }
+            PlatformLog.d("MediaIndex", "local cover rescan: $result")
+        }
+    }
 }
 
 private val localHooksPrepare: RuntimeContext.() -> Unit = {
@@ -164,6 +187,14 @@ private val playbackTuningPrepare: RuntimeContext.() -> Unit = {
     SaeRuntime.playbackHooks.tuning = PlaybackTuning(
         crossfadeEnabled = { graph.settingsRepository.EnableCrossfade },
         crossfadeDurationMs = { graph.settingsRepository.CrossfadeDurationMs },
+        outputSampleRate = { graph.settingsRepository.OutputSampleRate.takeIf { it > 0 } },
+        playbackSpeed = { graph.settingsRepository.PlaybackSpeed.coerceIn(0.5f, 4f) },
+        volumeBalanceEnabled = { graph.settingsRepository.EnableVolumeBalance },
+        resamplerQuality = { ResamplerQuality.fromId(graph.settingsRepository.ResamplerQuality) },
+        outputGain = {
+            if (graph.settingsRepository.PlaybackMuted) 0f
+            else (graph.settingsRepository.PlaybackVolume * SaeRuntime.audioDuckFactor).coerceIn(0f, 1f)
+        },
     )
 }
 

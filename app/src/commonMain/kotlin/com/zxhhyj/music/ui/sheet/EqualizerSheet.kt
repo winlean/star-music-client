@@ -1,9 +1,9 @@
 package com.zxhhyj.music.ui.sheet
 
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.settings.SettingsController
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +25,8 @@ import org.jetbrains.compose.resources.vectorResource
 import com.zxhhyj.music.resources.eq
 import com.zxhhyj.music.resources.ic_material_equalizer
 import com.zxhhyj.sae.platform.Equalizer
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun EqualizerSheet(equalizer: Equalizer) {
@@ -36,7 +38,7 @@ internal fun EqualizerSheet(equalizer: Equalizer) {
             SettingsController.EqualizerConfig = IntArray(bandCount)
         }
     }
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+    MusicLazyColumn(modifier = Modifier.fillMaxWidth()) {
         item {
             ItemSpacer()
         }
@@ -72,7 +74,7 @@ internal fun EqualizerSheet(equalizer: Equalizer) {
                     val bandFreqRange = equalizer.getBandFreqRange(bandIndex)
                     ItemSlider(
                         text = { Text(text = "${bandFreqRange.min() / 1000}Hz") },
-                        subText = { Text(text = "${bandLevel / 100}db") },
+                        subText = { Text(text = formatEqGainDb(bandLevel)) },
                         value = bandLevel.toFloat(),
                         onValueChange = { newLevel ->
                             equalizer.setBandLevel(bandIndex, newLevel.toInt())
@@ -93,4 +95,15 @@ internal fun EqualizerSheet(equalizer: Equalizer) {
             }
         }
     }
+}
+
+private fun formatEqGainDb(levelHundredths: Int): String {
+    val tenths = (levelHundredths / 10f).roundToInt()
+    val prefix = when {
+        tenths > 0 -> "+"
+        tenths < 0 -> "-"
+        else -> ""
+    }
+    val absTenths = abs(tenths)
+    return "$prefix${absTenths / 10}.${absTenths % 10} dB"
 }

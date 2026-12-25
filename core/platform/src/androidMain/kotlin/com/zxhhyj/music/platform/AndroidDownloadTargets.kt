@@ -89,3 +89,37 @@ actual fun removeDownloadedFile(location: String): Boolean =
 
 actual fun downloadedFileExists(location: String): Boolean =
     runCatching { location.isNotBlank() && java.io.File(location).isFile }.getOrDefault(false)
+
+actual val supportsDownloads: Boolean = true
+
+actual val supportsExternalExport: Boolean = true
+
+actual suspend fun exportDownloadedFile(
+    sourceLocation: String,
+    suggestedFileName: String,
+): ExportFileResult {
+    val source = File(sourceLocation)
+    if (!source.isFile) return ExportFileResult.Failed("Source file missing")
+    if (!AndroidDocumentExporter.hasLauncher()) return ExportFileResult.Unsupported
+    val targetUri = try {
+        when (val pick = AndroidDocumentExporter.pickDestination(suggestedFileName)) {
+            is AndroidDocumentExporter.PickDestinationResult.Selected -> pick.uri
+            AndroidDocumentExporter.PickDestinationResult.Cancelled -> return ExportFileResult.Cancelled
+            AndroidDocumentExporter.PickDestinationResult.Unsupported -> return ExportFileResult.Unsupported
+            AndroidDocumentExporter.PickDestinationResult.Busy -> return ExportFileResult.Failed("Export already in progress")
+        }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        return ExportFileResult.Failed(error.message)
+    }
+
+    return try {
+        val displayName = AndroidDocumentExporter.copyToUri(source, targetUri)
+        ExportFileResult.Saved(displayName?.takeIf { it.isNotBlank() } ?: suggestedFileName)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        ExportFileResult.Failed(error.message)
+    }
+}

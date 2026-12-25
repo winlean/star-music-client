@@ -3,6 +3,8 @@ package com.zxhhyj.sae.platform
 import com.zxhhyj.sae.domain.model.media.PlaybackSource
 import com.zxhhyj.sae.domain.model.playback.PlaybackError
 import com.zxhhyj.sae.platform.audio.AudioCapabilities
+import com.zxhhyj.sae.platform.audio.AudioLevelSnapshot
+import com.zxhhyj.sae.platform.audio.AudioPipelineInfo
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -23,6 +25,18 @@ interface MusicPlayer {
 
     /** 可选空间音效控制；不支持时为 null。 / Optional spatial-audio controls; null when unsupported. */
     val spatialAudio: SpatialAudioControl? get() = null
+
+    /**
+     * 音频管线快照（输出参数、解码器能力）；可在任意线程调用，不支持时为 null。
+     * Audio pipeline snapshot (output, decoder); callable from any thread, null when unsupported.
+     */
+    fun audioPipelineInfo(): AudioPipelineInfo? = null
+
+    /** 当前输出电平快照（未播放或不支持时为 null）。 / Live output level snapshot; null when idle or unsupported. */
+    fun audioLevel(): AudioLevelSnapshot? = null
+
+    /** 当前曲目回放增益（dB）；无曲目或无标签时为 null。 / Active track ReplayGain in dB; null when absent. */
+    fun activeReplayGainDb(): Float? = null
 
     /** true 表示当前处于暂停状态。 */
     val pauseFlow: StateFlow<Boolean>
@@ -51,6 +65,9 @@ interface MusicPlayer {
     fun clearSource() = pause()
 
     fun seekTo(position: Int)
+
+    /** 输出参数设置变化后重新配置当前曲目；不支持或无曲目时无操作。 / Reapplies output settings to the current track. */
+    fun reconfigureOutput() {}
 
     fun release()
 }

@@ -60,16 +60,51 @@ class MediaCatalog private constructor(
 
     fun search(query: String): MediaSearchResults {
         val keyword = query.trim()
+        if (keyword.isEmpty()) {
+            return MediaSearchResults(songs, albums.filterNotNull(), artists.filterNotNull())
+        }
+        val tokens = keyword.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val songsByRelevance = searchDocuments.mapNotNull { document ->
+            var total = 0
+            for (token in tokens) {
+                val score = document.matchScore(token)
+                if (score == 0) return@mapNotNull null
+                total += score
+            }
+            document.song to total
+        }.sortedByDescending { it.second }.map { it.first }
+        val matchingAlbums = albums.filterNotNull().mapNotNull { name ->
+            val document = NameSearchDocument(name)
+            var total = 0
+            for (token in tokens) {
+                val score = document.matchScore(token)
+                if (score == 0) return@mapNotNull null
+                total += score
+            }
+            document.name to total
+        }.sortedByDescending { it.second }.map { it.first }
+        val matchingArtists = artists.filterNotNull().mapNotNull { name ->
+            val document = NameSearchDocument(name)
+            var total = 0
+            for (token in tokens) {
+                val score = document.matchScore(token)
+                if (score == 0) return@mapNotNull null
+                total += score
+            }
+            document.name to total
+        }.sortedByDescending { it.second }.map { it.first }
         return MediaSearchResults(
-            songs = songs.filter { song ->
-                keyword.isEmpty() || song.songName.contains(keyword, ignoreCase = true) ||
-                    song.artistName?.contains(keyword, ignoreCase = true) == true ||
-                    song.albumName?.contains(keyword, ignoreCase = true) == true
-            },
-            albums = albums.filterNotNull().filter { it.contains(keyword, ignoreCase = true) },
-            artists = artists.filterNotNull().filter { it.contains(keyword, ignoreCase = true) },
+            songs = songsByRelevance,
+            albums = matchingAlbums,
+            artists = matchingArtists,
         )
     }
+
+    /**
+     * 搜索用的小写文本 + 拼音全文 + 拼音首字母；只在首次非空搜索时构建一次。
+     * Lowercase search text, full pinyin and pinyin initials; built once on the first non-blank search.
+     */
+    private val searchDocuments: List<SongSearchDocument> by lazy { songs.map(::SongSearchDocument) }
 
     companion object {
         val Empty = MediaCatalog(emptyList(), emptyList(), emptyList(), emptyMap(), emptyMap())
@@ -119,3 +154,60 @@ class MediaCatalog private constructor(
         }
     }
 }
+
+/**
+ * 搜索匹配打分：标题 > 歌手 > 专辑，拼音与拼音首字母排在对应字面匹配之后。
+ * Search scoring: title > artist > album; pinyin and pinyin initials rank below the literal field match.
+ */
+private class SongSearchDocument(val song: SongBean) {
+    private val title = song.songName.lowercase()
+    private val titlePinyin = pinyinOf(song.songName).lowercase()
+    private val titleInitials = pinyinInitials(song.songName)
+    private val artist = song.artistName.orEmpty().lowercase()
+    private val artistPinyin = pinyinOf(song.artistName.orEmpty()).lowercase()
+    private val artistInitials = pinyinInitials(song.artistName.orEmpty())
+    private val album = song.albumName.orEmpty().lowercase()
+    private val albumPinyin = pinyinOf(song.albumName.orEmpty()).lowercase()
+    private val albumInitials = pinyinInitials(song.albumName.orEmpty())
+
+    fun matchScore(token: String): Int = maxOf(
+        title.fieldScore(token, 100, 80, 60),
+        titlePinyin.fieldScore(token, 90, 70, 50),
+        titleInitials.fieldScore(token, 85, 65, 45),
+        artist.fieldScore(token, 55, 40, 25),
+        artistPinyin.fieldScore(token, 50, 35, 20),
+        artistInitials.fieldScore(token, 48, 33, 18),
+        album.fieldScore(token, 40, 25, 10),
+        albumPinyin.fieldScore(token, 35, 22, 8),
+        albumInitials.fieldScore(token, 33, 20, 6),
+    )
+}
+
+/** 专辑 / 歌手名称的搜索打分。 / Search scoring for an album or artist name. */
+private class NameSearchDocument(val name: String) {
+    private val lower = name.lowercase()
+    private val pinyin = pinyinOf(name).lowercase()
+    private val initials = pinyinInitials(name)
+
+    fun matchScore(token: String): Int = maxOf(
+        lower.fieldScore(token, 100, 80, 60),
+        pinyin.fieldScore(token, 90, 70, 50),
+        initials.fieldScore(token, 85, 65, 45),
+    )
+}
+
+private fun String.fieldScore(token: String, exact: Int, prefix: Int, contains: Int): Int = when {
+    isEmpty() -> 0
+    this == token -> exact
+    startsWith(token) -> prefix
+    contains(token) -> contains
+    else -> 0
+}
+
+/** 逐字取拼音首字母；非汉字保留原字符。 / First letter of each syllable; non-Han characters are kept. */
+private fun pinyinInitials(text: String): String = buildString {
+    for (char in text) {
+        val syllable = pinyinOf(char)
+        if (syllable.isNotEmpty()) append(syllable.first())
+    }
+}.lowercase()

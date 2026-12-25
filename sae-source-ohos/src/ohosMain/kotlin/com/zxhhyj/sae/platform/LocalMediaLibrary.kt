@@ -7,12 +7,20 @@ import com.zxhhyj.sae.data.media.metadata.MetadataInput
 import com.zxhhyj.sae.data.media.metadata.MetadataReader
 import com.zxhhyj.sae.data.media.provider.LocalStoreCapability
 import com.zxhhyj.sae.domain.model.song.SongBean
+import com.zxhhyj.sae.util.StableHash
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.io.buffered
@@ -36,6 +44,7 @@ class LocalMediaLibrary(
     private val metadataReader: MetadataReader,
     private val access: LocalUriAccess,
     private val rootsFile: String,
+    private val coverCacheDirectory: String = "",
 ) : MediaLibrary {
 
     override val localStoreCapabilities: Set<LocalStoreCapability> = LocalStoreProfiles.harmony
@@ -43,13 +52,21 @@ class LocalMediaLibrary(
     private val grants = LocalUriGrantRestorer(access::activate, access::openPath)
     private val knownSizes = mutableMapOf<String, Long>()
     private val knownModified = mutableMapOf<String, Long>()
+    private val coverTempLock = Mutex()
+    private var coverTempSequence = 0L
 
     /**
      * 扫描已保存的根；单个根读不出来时跳过，但全部失败要报错 —— 空快照不能冒充空库。
      * Scans the saved roots, skipping unreadable ones; an all-failed scan is an error so an empty
      * snapshot never masks lost grants.
      */
-    override suspend fun scanSongs(): List<SongBean> = withContext(Dispatchers.Default) {
+    override suspend fun scanSongs(): List<SongBean> = scanSongs(emptyMap(), fullRescan = true)
+
+    /** 默认按 [previousItems] 中 `(uri, size, mtime)` 增量跳过未变更文件；[fullRescan] 为 true 时全量重读。 */
+    override suspend fun scanSongs(
+        previousItems: Map<String, SongBean>,
+        fullRescan: Boolean,
+    ): List<SongBean> = withContext(Dispatchers.Default) {
         val roots = readRoots()
         if (roots.isEmpty()) return@withContext emptyList()
         restoreGrants(roots)
@@ -59,7 +76,12 @@ class LocalMediaLibrary(
         if (entries.isEmpty() && expansion.failed.isNotEmpty()) {
             throw IOException("Saved location is no longer accessible: ${expansion.failed.first()}")
         }
-        val songs = readSongs(entries, explicit = false)
+        val songs = readSongs(
+            entries = entries,
+            explicit = false,
+            previousItems = if (fullRescan) emptyMap() else previousItems,
+            fullRescan = fullRescan,
+        )
         if (songs.isEmpty() && entries.isNotEmpty()) {
             throw IOException("Unable to read audio files from the saved locations")
         }
@@ -116,7 +138,13 @@ class LocalMediaLibrary(
 
     override fun deleteFile(path: String): Boolean = false
 
-    override fun exists(path: String): Boolean = normalize(path) in knownSizes
+    override fun exists(path: String): Boolean {
+        val normalized = normalize(path)
+        if (normalized in knownSizes) return true
+        if (normalized.isBlank() || normalized.contains("://")) return false
+        return runCatching { SystemFileSystem.metadataOrNull(Path(normalized))?.isRegularFile == true }
+            .getOrDefault(false)
+    }
 
     override fun fileSize(path: String): Long = knownSizes[normalize(path)] ?: 0L
 
@@ -133,31 +161,106 @@ class LocalMediaLibrary(
         return name.substringBeforeLast('.', name)
     }
 
-    private suspend fun readSongs(entries: List<LocalUriEntry>, explicit: Boolean): List<SongBean> =
-        entries.mapNotNull { entry ->
-            val song = readSongOrNull(entry.uri, id = null)
-            when {
-                song != null -> song
-                explicit -> throw IOException("Unable to read audio metadata: ${entry.name}")
-                else -> null
+    private suspend fun readSongs(
+        entries: List<LocalUriEntry>,
+        explicit: Boolean,
+        previousItems: Map<String, SongBean> = emptyMap(),
+        fullRescan: Boolean = true,
+    ): List<SongBean> {
+        if (entries.isEmpty()) return emptyList()
+        // 并发前先拍快照，避免多个工作协程重复读 rootsFile 或并发读写可变 Map。
+        val savedRoots = readRoots()
+        val sizeByUri = knownSizes.toMap()
+        val modifiedByUri = knownModified.toMap()
+        val results = arrayOfNulls<SongBean>(entries.size)
+        val pendingIndices = ArrayList<Int>(entries.size)
+        for (index in entries.indices) {
+            val entry = entries[index]
+            if (!fullRescan) {
+                val previous = previousItems[entry.uri]
+                if (canReuseOhosSong(previous, entry)) {
+                    results[index] = previous
+                    continue
+                }
             }
+            pendingIndices += index
         }
+        if (pendingIndices.isEmpty()) {
+            return results.filterNotNull()
+        }
+        val workerCount = OHOS_SCAN_PARALLELISM.coerceAtMost(pendingIndices.size)
+        val lock = Mutex()
+        var nextCursor = 0
+        coroutineScope {
+            List(workerCount) {
+                async(Dispatchers.Default) {
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val index = lock.withLock {
+                            if (nextCursor >= pendingIndices.size) -1 else pendingIndices[nextCursor++]
+                        }
+                        if (index < 0) break
+                        val entry = entries[index]
+                        val song = readSongOrNull(
+                            uri = entry.uri,
+                            id = null,
+                            restoreSavedGrant = false,
+                            savedRoots = savedRoots,
+                            sizeByUri = sizeByUri,
+                            modifiedByUri = modifiedByUri,
+                        )
+                        if (song == null && explicit) {
+                            throw IOException("Unable to read audio metadata: ${entry.name}")
+                        }
+                        if (song != null) {
+                            lock.withLock { results[index] = song }
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        return results.filterNotNull()
+    }
 
-    private suspend fun readSongOrNull(uri: String, id: Long?, restoreSavedGrant: Boolean = false): SongBean? {
+    private fun canReuseOhosSong(previous: SongBean?, entry: LocalUriEntry): Boolean {
+        if (previous == null) return false
+        if (entry.sizeBytes <= 0L || entry.modifiedAtMs <= 0L) return false
+        if (previous.size != entry.sizeBytes || previous.dateModified != entry.modifiedAtMs) return false
+        if (previous.duration == null && previous.samplingRate == null && previous.bitrate == null) return false
+        val cover = previous.coverUrl
+        return cover.isNullOrBlank() ||
+            cover.startsWith("data:") ||
+            runCatching {
+                val meta = SystemFileSystem.metadataOrNull(Path(cover))
+                meta?.isRegularFile == true && meta.size > 0L
+            }.getOrDefault(false)
+    }
+
+    private suspend fun readSongOrNull(
+        uri: String,
+        id: Long?,
+        restoreSavedGrant: Boolean = false,
+        savedRoots: List<String>? = null,
+        sizeByUri: Map<String, Long> = knownSizes,
+        modifiedByUri: Map<String, Long> = knownModified,
+    ): SongBean? {
         try {
-            val readablePath = (if (restoreSavedGrant) grants.openSavedPath(uri, readRoots()) else access.openPath(uri))
-                ?: return null
+            val readablePath = (if (restoreSavedGrant) {
+                grants.openSavedPath(uri, savedRoots ?: readRoots())
+            } else {
+                access.openPath(uri)
+            }) ?: return null
             val name = displayPath(uri).substringAfterLast('/')
             val tags = metadataReader.read(MetadataInput(fileName = name, path = readablePath)) ?: return null
             return SongBean(
-                coverUrl = coverDataUri(tags.coverBytes, tags.coverMimeType),
+                coverUrl = persistCover(tags.coverBytes, tags.coverMimeType),
                 albumName = tags.album,
                 artistName = tags.artist,
                 duration = tags.durationMs?.div(1000L),
                 data = uri,
-                dateModified = knownModified[uri] ?: modificationTime(readablePath),
+                dateModified = modifiedByUri[uri] ?: modificationTime(readablePath),
                 songName = tags.title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.', name),
-                size = knownSizes[uri] ?: readableFileSize(readablePath),
+                size = sizeByUri[uri] ?: readableFileSize(readablePath),
                 id = id,
                 bitrate = tags.bitrateKbps,
                 samplingRate = tags.sampleRateHz,
@@ -303,6 +406,40 @@ class LocalMediaLibrary(
         SystemFileSystem.metadataOrNull(Path(path))?.size ?: 0L
     }.getOrDefault(0L)
 
+    /**
+     * 把内嵌封面落到缓存文件，索引只存短路径；避免把数 MB base64 写进数据库并在每次启动时读回。
+     * Falls back to a data URI only if the cache directory cannot be written.
+     */
+    private suspend fun persistCover(bytes: ByteArray?, mimeType: String?): String? {
+        if (bytes == null || bytes.isEmpty()) return null
+        if (coverCacheDirectory.isEmpty()) return coverDataUri(bytes, mimeType)
+        val extension = when (mimeType?.substringBefore(';')?.trim()?.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> "jpg"
+        }
+        return runCatching {
+            val hash = StableHash.sha256Hex(bytes)
+            val file = Path(coverCacheDirectory, "local_$hash.$extension")
+            val existing = SystemFileSystem.metadataOrNull(file)
+            if (existing?.isRegularFile == true && existing.size == bytes.size.toLong()) {
+                return@runCatching file.toString()
+            }
+            SystemFileSystem.createDirectories(Path(coverCacheDirectory))
+            val seq = coverTempLock.withLock { ++coverTempSequence }
+            val temp = Path(coverCacheDirectory, ".local_${hash}_$seq.tmp")
+            try {
+                SystemFileSystem.sink(temp).buffered().use { sink -> sink.write(bytes) }
+                SystemFileSystem.atomicMove(temp, file)
+            } catch (error: Throwable) {
+                runCatching { SystemFileSystem.delete(temp, mustExist = false) }
+                throw error
+            }
+            file.toString()
+        }.getOrElse { coverDataUri(bytes, mimeType) }
+    }
+
     private fun modificationTime(path: String): Long = memScoped {
         val info = alloc<stat>()
         if (stat(path, info.ptr) != 0) return@memScoped 0L
@@ -311,6 +448,9 @@ class LocalMediaLibrary(
     }
 
     private companion object {
+        /** 并发读取上限；保持远低于 ArkTS FdPool 的 FD_MAX=32。 */
+        const val OHOS_SCAN_PARALLELISM = 4
+
         /** 授权 URI 常见的前缀；去掉后剩下的就是用户认得的目录结构。 */
         val DISPLAY_PREFIXES = listOf(
             "data/storage/el2/base/files/",

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,6 +51,7 @@ import com.zxhhyj.music.resources.source_refresh_description
 import com.zxhhyj.music.resources.source_action_edit
 import com.zxhhyj.music.resources.source_action_manage_account
 import com.zxhhyj.music.resources.source_deleted
+import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.ErrorContent
 import com.zxhhyj.music.ui.format.toTimeString
 import com.zxhhyj.music.ui.dialog.NavidromeSourceDialog
@@ -172,7 +172,7 @@ private fun MediaSourceDetail(
             mediaPermission.request()
             return
         }
-        scope.launch { postScanFeedback(viewModel.scan()) }
+        scope.launch { postScanFeedback(viewModel.scan(fullRescan = true)) }
     }
 
     LaunchedEffect(pendingLocalScan, mediaPermission?.granted) {
@@ -223,7 +223,7 @@ private fun MediaSourceDetail(
             )
         },
     ) { insets ->
-        LazyColumn(
+        MusicLazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = insets,
         ) {
