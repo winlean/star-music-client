@@ -6,6 +6,12 @@ pluginManagement {
             .filter { it.contains('=') }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
         if (inCi) {
+            maven(repoCatalog.getValue("winlean-level")) {
+                content {
+                    includeGroup("com.zxhhyj")
+                    includeGroup("com.zxhhyj.level")
+                }
+            }
             google {
                 content {
                     includeGroupByRegex("com\\.android.*")
@@ -15,7 +21,7 @@ pluginManagement {
             }
             maven(repoCatalog.getValue("maven-central-google"))
             gradlePluginPortal()
-            listOf("winlean-level", "compose-dev", "jetbrains-cache").forEach { maven(repoCatalog.getValue(it)) }
+            listOf("compose-dev", "jetbrains-cache").forEach { maven(repoCatalog.getValue(it)) }
         } else {
             mavenLocal()
             listOf("winlean-level", "aliyun-plugins", "aliyun-public", "aliyun-google", "compose-dev", "jetbrains-cache", "google", "zxhhyj")

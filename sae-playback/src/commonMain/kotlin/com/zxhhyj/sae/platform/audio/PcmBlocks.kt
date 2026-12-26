@@ -70,6 +70,7 @@ fun mixPcmRamp(
     targetGain: Float,
     stepPerFrame: Float,
 ): Float {
+    require(channels > 0) { "PCM channel count must be positive" }
     require(count in 0..minOf(input.size, output.size)) { "PCM mixes require complete frames within both buffers" }
     return mixRamp(count, channels, output, startGain, targetGain, stepPerFrame) { input[it].toFloat() }
 }
@@ -87,6 +88,7 @@ fun mixF32Ramp(
     targetGain: Float,
     stepPerFrame: Float,
 ): Float {
+    require(channels > 0) { "PCM channel count must be positive" }
     require(count in 0..minOf(input.size, output.size)) { "PCM mixes require complete frames within both buffers" }
     return mixRamp(count, channels, output, startGain, targetGain, stepPerFrame) { input[it] }
 }

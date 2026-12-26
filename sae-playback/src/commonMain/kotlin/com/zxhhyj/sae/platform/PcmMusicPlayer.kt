@@ -598,6 +598,8 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                             if (lastSource != null) {
                                 try {
                                     dataSource.releaseSource(lastSource)
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Throwable) {
                                 }
                             }
