@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.sae.domain.model.song.SongBean
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 内嵌歌词为空时向来源要一份（云端 / Navidrome 同名 .lrc）。
@@ -22,7 +23,13 @@ internal fun rememberFetchedLyrics(song: SongBean?): String? {
     if (song == null || !song.lyric.isNullOrBlank()) return null
     var lyrics by remember(song.playbackKey) { mutableStateOf<String?>(null) }
     LaunchedEffect(song.playbackKey) {
-        lyrics = runCatching { MediaLibraryController.lyricsFor(song) }.getOrNull()
+        lyrics = try {
+            MediaLibraryController.lyricsFor(song)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
     }
     return lyrics
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 播放记录仓库：内存里保留最近 [MAX_RECORDS] 条供 UI 同步读取，落盘走 Storm 的 `playback_record` 表。
@@ -38,11 +39,13 @@ object PlaybackStatsRepository {
         if (loaded) return
         loadMutex.withLock {
             if (loaded) return
-            runCatching {
+            try {
                 val pending = records
                 records = (pending + store.load()).distinct().take(MAX_RECORDS)
                 loaded = true
-            }.onFailure { e ->
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 PlatformLog.e("PlaybackStats", "preload failed", e)
             }
         }
@@ -54,16 +57,26 @@ object PlaybackStatsRepository {
     fun add(record: PlaybackRecord) {
         records = (listOf(record) + records).take(MAX_RECORDS)
         scope.launch {
-            runCatching { store.append(record) }
-                .onFailure { e -> PlatformLog.e("PlaybackStats", "append failed", e) }
+            try {
+                store.append(record)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                PlatformLog.e("PlaybackStats", "append failed", e)
+            }
         }
     }
 
     fun clear() {
         records = emptyList()
         scope.launch {
-            runCatching { store.clear() }
-                .onFailure { e -> PlatformLog.e("PlaybackStats", "clear failed", e) }
+            try {
+                store.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                PlatformLog.e("PlaybackStats", "clear failed", e)
+            }
         }
     }
 }

@@ -42,9 +42,13 @@ fun timestampToString(timestamp: Long): String {
 }
 
 private fun floorDiv(x: Long, y: Long): Long {
+    require(y != 0L)
     var q = x / y
     if (x % y != 0L && (x xor y) < 0) q--
     return q
 }
 
-private fun floorMod(x: Long, y: Long): Long = x - floorDiv(x, y) * y
+private fun floorMod(x: Long, y: Long): Long {
+    require(y != 0L)
+    return x - floorDiv(x, y) * y
+}

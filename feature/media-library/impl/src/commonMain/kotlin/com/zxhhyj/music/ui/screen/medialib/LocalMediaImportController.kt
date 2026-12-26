@@ -71,8 +71,10 @@ class LocalMediaImportController(
                 withContext(NonCancellable) { change?.rollback() }
             } catch (rollbackCancelled: CancellationException) {
                 e.addSuppressed(rollbackCancelled)
+                throw e
             } catch (rollbackFailure: Exception) {
                 e.addSuppressed(rollbackFailure)
+                throw e
             }
             throw e
         } catch (e: Exception) {

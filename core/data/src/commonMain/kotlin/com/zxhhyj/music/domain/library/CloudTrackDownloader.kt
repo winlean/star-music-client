@@ -183,7 +183,13 @@ class CloudTrackDownloader(
     }
 
     private suspend fun discard(target: com.zxhhyj.music.platform.DownloadTarget) {
-        runCatching { target.finish(false) }
+        try {
+            target.finish(false)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Best-effort cleanup of failed download target.
+        }
     }
 
     private fun mapStatus(status: Int): DownloadErrorCode = when (status) {
