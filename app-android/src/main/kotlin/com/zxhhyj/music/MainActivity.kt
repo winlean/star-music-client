@@ -102,7 +102,13 @@ class MainActivity : ComponentActivity() {
             null
         }
         val playFile = directFile ?: copyExternalUriToCache(uri, extension) ?: return null
-        val loaded = runCatching { mediaLibrary.readSong(playFile.absolutePath, id = null) }.getOrNull()
+        val loaded = try {
+            mediaLibrary.readSong(playFile.absolutePath, id = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
         if (loaded != null) return loaded
 
         val title = displayName.substringBeforeLast('.').ifBlank { playFile.nameWithoutExtension.ifBlank { "Audio" } }

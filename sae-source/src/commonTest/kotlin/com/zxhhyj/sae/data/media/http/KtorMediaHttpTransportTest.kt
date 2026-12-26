@@ -197,6 +197,8 @@ class KtorMediaHttpTransportTest {
                     sink,
                 )
                 null
+            } catch (e: CancellationException) {
+                throw e
             } catch (error: Throwable) {
                 error
             }

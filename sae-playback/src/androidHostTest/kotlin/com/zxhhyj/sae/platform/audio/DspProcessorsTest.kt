@@ -16,7 +16,7 @@ class DspProcessorsTest {
             val channels = 2
             val resampler = SincResampler(44_100, 96_000, channels, quality)
             val output = readAllResampled(resampler, inputFrames, channels) { _, idx ->
-                if (idx % channels == 0) 0.5f else -0.25f
+                if (idx % 2 == 0) 0.5f else -0.25f
             }
             val outFrames = output.size / channels
             val expectedFrames = inputFrames * 96_000 / 44_100
