@@ -6,44 +6,91 @@ permissions:
   contents: read
   actions: read
 jobs:
-  test-hap:
-    name: Compile OpenHarmony cloud tests
+  smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      GRADLE_MAX_WORKERS: '4'
+    timeout-minutes: 55
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: starmusic_ui_test
+          POSTGRES_USER: starmusic
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U starmusic -d starmusic_ui_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Checkout the matching test server
+        uses: actions/checkout@v4
+        with:
+          repository: winlean/star-music-server
+          ref: b480e4a1d80d9cf480b44dc0fc80c18f7e74ca5c
+          path: .ci/server
+          persist-credentials: false
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
-
-      - name: Cache HarmonyOS Konan toolchain
-        uses: actions/cache@v4
-        with:
-          path: ~/.konan
-          key: konan-ohos-client-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/ohos-forks.toml') }}
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build isolated OpenHarmony test HAP
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install QEMU
         run: |
-          RUNNER_ENVIRONMENT="${{ runner.environment }}" bash .github/openharmony/prepare.sh
-          bash .github/scripts/build-ohos-hap.sh
-          python3 .github/scripts/verify-ohos-hap.py build/harmony/entry-default-unsigned.hap
-      - uses: actions/upload-artifact@v4
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils qemu-system-modules-opengl
+          qemu-system-aarch64 --version
+      - name: Install HDC
+        uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad
+        with:
+          version: '6.1'
+          components: toolchains
+      - name: Download and verify OpenHarmony phone
+        run: bash .github/scripts/setup-openharmony.sh
+      - name: Start isolated cloud API and media node
+        working-directory: .ci/server
+        env:
+          STAR_TEST_DATABASE_URL: postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starmusic_ui_test
+          STAR_TEST_DATABASE_USER: starmusic
+          STAR_TEST_DATABASE_PASSWORD: ci-only
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" \
+            psql -X -v ON_ERROR_STOP=1 -U starmusic -d starmusic_ui_test < docs/db/schema.sql
+          ./gradlew --no-daemon --console=plain --max-workers=2 :server-native:runAndroidUiTestServer \
+            > "$RUNNER_TEMP/ui-server.log" 2>&1 &
+          server_pid=$!
+          for _ in {1..180}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:18081/api/health 2>/dev/null; then
+              exit 0
+            fi
+            kill -0 "$server_pid" || break
+            sleep 3
+          done
+          tail -100 "$RUNNER_TEMP/ui-server.log"
+          exit 1
+
+      - name: Start the ARM64 phone and wait for the foreground user
+        run: python3 -u .github/scripts/openharmony.py boot
+      - name: Wait for test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52323745521 --interval 20 --exit-status
+      - uses: actions/download-artifact@v4
         with:
           name: openharmony-cloud-test-hap
-          path: build/harmony/
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
+          run-id: 52323745521
+          github-token: ${{ github.token }}
+          path: build/harmony
+      - name: Install, launch and run the cloud flow
+        run: python3 -u .github/scripts/openharmony.py cloud
+      - name: Save device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openharmony-cloud
+          path: build/openharmony/
+          retention-days: 7
+          if-no-files-found: warn

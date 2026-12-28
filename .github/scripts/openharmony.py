@@ -87,13 +87,37 @@ def launch():
                 if shell("pidof " + bundle) != first_pid or not (out / "star.png").is_file():
                     raise RuntimeError("Star Music crashed or screenshot missing")
                 print("Star Music opened and registered all bridges")
-                return
+                return first_pid
         time.sleep(5)
     raise RuntimeError("Startup incomplete")
 
 
+def cloud():
+    forward = hdc("-t", target, "rport", "tcp:18081", "tcp:18081")
+    print(forward)
+    if "OK" not in forward:
+        raise RuntimeError("HDC could not connect the guest to the test API")
+    pid = launch()
+    expected = ["starting", "ready", "login-a", "uploaded", "synced", "played-and-paused",
+                "download-verified", "isolated-b", "restored-a", "deleted-and-logged-out", "passed"]
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        report = shell(f"cat /data/app/el2/100/base/{bundle}/files/cloud-flow.txt")
+        (out / "cloud-flow.txt").write_text(report)
+        print(report)
+        if shell("pidof " + bundle) != pid:
+            raise RuntimeError("Application quit or restarted")
+        if report.splitlines() == expected:
+            print("Cloud flow passed")
+            return
+        if "failed " in report:
+            raise RuntimeError("Cloud test failed")
+        time.sleep(5)
+    raise RuntimeError("Incomplete cloud flow")
+
+
 try:
-    {"boot": boot, "launch": launch}[sys.argv[1]]()
+    {"boot": boot, "launch": launch, "cloud": cloud}[sys.argv[1]]()
 except Exception:
     print((out / "qemu.log").read_text(errors="replace")[-1800:])
     if target in hdc("list", "targets"):
