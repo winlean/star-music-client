@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +42,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import com.zxhhyj.music.resources.ic_material_check
 import com.zxhhyj.music.resources.ic_material_more_vert
+import com.zxhhyj.music.resources.more
 import com.zxhhyj.music.resources.unknown
 import com.zxhhyj.music.resources.source_provider_local
 import com.zxhhyj.music.resources.source_provider_navidrome
@@ -166,10 +168,10 @@ fun SongItem(
         onLongClick = onLongClick,
         actions = {
             actions.invoke()
-            AppIconButton(onClick = { overlayActions.showSongMenu(songBean) }) {
+            AppIconButton(modifier = Modifier.testTag("song-menu"), onClick = { overlayActions.showSongMenu(songBean) }) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_more_vert),
-                    contentDescription = null
+                    contentDescription = stringResource(Res.string.more)
                 )
             }
         },

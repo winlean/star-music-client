@@ -38,6 +38,7 @@ navigation3Runtime = "1.2.2"
 jetbrainsLifecycle = "2.11.0"
 # DI：Koin（官方 Maven Central 坐标；鸿蒙用 CPF 重建版）
 koin = "4.1.1"
+androidxComposeUiTest = "1.12.1"
 androidxTestRunner = "1.7.0"
 androidxStartup = "1.2.0"
 androidCompileSdk = "37"
@@ -71,6 +72,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-io = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }
 kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version.ref = "kotlinxBrowser" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidxAnnotation" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "androidxComposeUiTest" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-startup = { module = "androidx.startup:startup-runtime", version.ref = "androidxStartup" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }

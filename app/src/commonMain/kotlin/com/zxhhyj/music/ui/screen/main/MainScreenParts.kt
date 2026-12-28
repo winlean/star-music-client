@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,9 @@ import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_pause
 import com.zxhhyj.music.resources.ic_play
 import com.zxhhyj.music.resources.ic_skip_next
+import com.zxhhyj.music.resources.next_track
+import com.zxhhyj.music.resources.play
+import com.zxhhyj.music.resources.pause
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.music.ui.feature.PrimaryNavEntry
 import com.zxhhyj.music.ui.feature.PrimaryNavTarget
@@ -127,6 +131,7 @@ internal fun MainBottomNavigation(
                 for (entry in compactEntries) {
                     val appearance = entry.compactAppearance
                     NavigationItem(
+                        modifier = Modifier.testTag("nav-${entry.id}"),
                         icon = {
                             Icon(
                                 vectorResource(appearance.icon),
@@ -235,7 +240,7 @@ private fun CompactPlayerBar(
                     Icon(
                         imageVector = vectorResource(playPauseIcon),
                         tint = Color.White,
-                        contentDescription = null,
+                        contentDescription = stringResource(if (pauseState) Res.string.play else Res.string.pause),
                         modifier = Modifier.size(buttonSize)
                     )
                 }
@@ -244,7 +249,7 @@ private fun CompactPlayerBar(
                     Icon(
                         imageVector = vectorResource(Res.drawable.ic_skip_next),
                         tint = Color.White,
-                        contentDescription = null,
+                        contentDescription = stringResource(Res.string.next_track),
                         modifier = Modifier.size(buttonSize)
                     )
                 }

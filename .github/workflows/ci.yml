@@ -65,9 +65,29 @@ jobs:
       contents: read
     env:
       GRADLE_MAX_WORKERS: '2'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: starmusic_ui_test
+          POSTGRES_USER: starmusic
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U starmusic -d starmusic_ui_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout the matching test server
+        uses: actions/checkout@v4
+        with:
+          repository: winlean/star-music-server
+          ref: 2e0766e647f5e7981feb0d25527ef614073fa97e
+          path: .ci/server
+          persist-credentials: false
 
       - name: Install build prerequisites
         run: |
@@ -94,6 +114,28 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Start isolated cloud API and media node
+        working-directory: .ci/server
+        env:
+          STAR_TEST_DATABASE_URL: postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starmusic_ui_test
+          STAR_TEST_DATABASE_USER: starmusic
+          STAR_TEST_DATABASE_PASSWORD: ci-only
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" \
+            psql -X -v ON_ERROR_STOP=1 -U starmusic -d starmusic_ui_test < docs/db/schema.sql
+          ./gradlew --no-daemon --console=plain --max-workers=2 :server-native:runAndroidUiTestServer \
+            > "$RUNNER_TEMP/ui-server.log" 2>&1 &
+          server_pid=$!
+          for _ in {1..180}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:18081/api/health 2>/dev/null; then
+              exit 0
+            fi
+            kill -0 "$server_pid" || break
+            sleep 3
+          done
+          tail -100 "$RUNNER_TEMP/ui-server.log"
+          exit 1
+
       - name: Enable KVM for the runner
         run: sudo chown "$(id -u)" /dev/kvm
 
@@ -105,11 +147,7 @@ jobs:
           target: default
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on
-          script: >-
-            ./gradlew --no-daemon --console=plain --no-parallel --continue
-            --max-workers="$GRADLE_MAX_WORKERS" :app-android:assembleDebug
-            :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest
-            :app-android:connectedDebugAndroidTest
+          script: bash .github/scripts/android-device-tests.sh
 
       - name: Check APK and device test results
         run: |
@@ -126,6 +164,10 @@ jobs:
               passed = sum(all(case.find(tag) is None for tag in ("skipped", "failure", "error"))
                            for case in cases)
               print(f"- `{module}` — {passed}/{len(cases)} passed")
+              if module == "app-android" and not any(
+                  case.get("classname", "").endswith(".CloudLibraryUiTest") for case in cases
+              ):
+                  raise SystemExit("Missing cloud UI test")
               if not passed or passed != len(cases):
                   raise SystemExit(f"Missing, skipped or failed device tests in {module}")
           PY

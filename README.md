@@ -17,15 +17,20 @@ Android、Web 和 HarmonyOS 客户端。
 
 [CI](.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交 PR 或手动运行时触发。`Build Android Debug APK` 使用 GitHub 托管的 Ubuntu 和 KVM 启动 Android 15（API 35、x86_64）。无需连接手机或配置测试账号。
 
-设备测试覆盖 SQLite 曲库、歌单和索引、语言资源、Compose 导航和主题。`PlaybackSmokeTest` 启动主界面，用仓库内的静音 FLAC 验证元数据、播放进度、暂停、跳转和恢复。测试通过播放器接口操作，音质、真实云账号和支付仍需单独验收。
+设备测试覆盖 SQLite 曲库、歌单和索引、语言资源、Compose 导航和主题。`PlaybackSmokeTest` 启动主界面，用仓库内的静音 FLAC 验证元数据、播放进度、暂停、跳转和恢复。
 
-在 Actions 的运行页面下载 `android-35-device-tests`，可查看 HTML 报告、JUnit XML 和每项测试的 logcat，保留 7 天。要本地复现，先启动专用模拟器，用 `adb devices` 确认序列号，然后运行以下命令。Gradle 会安装并卸载应用，请勿指定日常使用的设备。
+`CloudLibraryUiTest` 通过 Compose 控件登录账号 A、上传两首带不同标题的静音 FLAC、播放、切歌、暂停和下载，并逐字节核对下载文件。随后登录 B，检查媒体库、播放队列和下载记录隔离，再切回 A 验证恢复。测试预设同意隐私政策和通知授权，用 Android ActivityResult 返回固定文件，保留应用的读取、上传和播放流程。系统文件选择器、音质和真实云存储需单独验收。
+
+Android 任务从 CI 中指定的 `star-music-server` 提交启动 JVM 测试服务和 PostgreSQL 16，邮件与对象存储使用内存实现。协议或测试服务变动时同步更新 `Checkout the matching test server` 的 `ref`。CI 会检查云曲库用例确实执行，缺失、失败或跳过都会导致任务失败。运行页面的 `android-35-device-tests` 提供 HTML、JUnit XML 和 logcat，保留 7 天。
+
+本地复现时请启动独立的 Android 15 手机模拟器，并按服务端 README 中的「Android 模拟器联调服务」启动全新测试库和服务。用 `adb devices` 确认序列号。Gradle 会安装并卸载应用，请勿指定日常使用的设备。
 
 ```sh
-ANDROID_SERIAL=emulator-5554 ./gradlew --no-parallel --continue \
-  :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest \
-  :app-android:connectedDebugAndroidTest
+export ANDROID_SERIAL=emulator-5554
+bash .github/scripts/android-device-tests.sh
 ```
+
+只运行原有本地设备测试时，可直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`。未传入 `cloudUi=true` 时，云曲库用例跳过。
 
 ### HarmonyOS（可选）
 

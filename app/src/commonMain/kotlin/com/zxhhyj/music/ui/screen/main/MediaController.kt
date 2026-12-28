@@ -39,6 +39,7 @@ import com.zxhhyj.music.resources.ic_material_format_list_bulleted
 import com.zxhhyj.music.resources.ic_pause
 import com.zxhhyj.music.resources.ic_play
 import com.zxhhyj.music.resources.ic_skip_next
+import com.zxhhyj.music.resources.next_track
 import com.zxhhyj.music.resources.ic_skip_previous
 import com.zxhhyj.music.resources.now_playing
 import com.zxhhyj.music.resources.pause
@@ -149,7 +150,7 @@ private fun CompactMediaController(
                     Icon(
                         imageVector = vectorResource(Res.drawable.ic_skip_next),
                         tint = Color.White,
-                        contentDescription = null,
+                        contentDescription = stringResource(Res.string.next_track),
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -239,7 +240,7 @@ private fun ExpandedMediaController(
                     ) {
                         Icon(
                             imageVector = vectorResource(Res.drawable.ic_skip_next),
-                            contentDescription = null,
+                            contentDescription = stringResource(Res.string.next_track),
                             tint = if (index < (playlist?.lastIndex ?: -1)) StarTheme.colors.onSurface else StarTheme.colors.onSurfaceDisabled,
                             modifier = Modifier.size(25.dp),
                         )

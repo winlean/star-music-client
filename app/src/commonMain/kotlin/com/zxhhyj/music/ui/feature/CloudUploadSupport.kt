@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.data.auth.MusicHttpResponse
@@ -207,7 +208,7 @@ internal fun CloudUploadActionUi(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("cloud-upload"),
             enabled = !cloudUploadInProgress,
             onClick = onStart,
         ) {
