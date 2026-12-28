@@ -7,7 +7,7 @@ Android、Web 和 HarmonyOS 客户端。
 - Star UI 通过 `com.zxhhyj:star-ui-*` 消费
 - Web 构建：`:app-wasm:wasmJsBrowserDistribution`
 - Android debug 构建：直接运行 `:app-android:assembleDebug`；FFmpeg/TagLib 原生库通过版本化 Maven 制品引入，CI 由 `build-android` job 执行
-- HarmonyOS 构建：`app-ohos`（由 CNB 的 `build-ohos` job 执行）
+- HarmonyOS 构建由 GitHub Actions 的 `verify-ohos` 和独立的 CNB 流水线分别执行。
 
 `app-android` 的发布签名由 CI 密钥提供；仓库不包含 release keystore。
 
@@ -51,16 +51,13 @@ npm --prefix e2e test
 
 仅测试 Android 云曲库时，在全新测试环境运行 `bash .github/scripts/android-device-tests.sh`。不启动测试服务时，可以直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`，云曲库用例会跳过。
 
-### HarmonyOS（可选）
+### HarmonyOS ARM64
 
-[HarmonyOS emulator](.github/workflows/ohos-emulator.yml) 只在配置后运行，支持推送到 `main` 和手动选择 `main`。PR 继续在 Ubuntu 上检查 KLIB。当前 HAP 只包含 ARM64 原生库。
+[CI](.github/workflows/ci.yml) 的 `verify-ohos` 在 GitHub 托管 Ubuntu 上检查模块边界、编译 KLIB，并用 Hvigor 构建未签名的调试 HAP。工具链取自 [Command Line Tools 26.0.1.450 的第三方镜像](https://github.com/ErBWs/ohos-sdk/releases/tag/26.0.1.450)，解包前按脚本中固定的 SHA-256 校验。无需配置签名密钥。
 
-1. 准备隔离的 Apple Silicon Mac，使用带 `harmonyos` 标签的自托管 runner。只让可信的工作流使用它，避免将个人开发机或签名材料暴露给外部 PR。参见 [GitHub 自托管安全指南](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)。
-2. 将华为 Command Line Tools 26.0.1 安装在 `$HOME/command-line-tools`，或给 runner 设置 `DEVECO_HOME`。用该账号审阅许可、安装 ARM64 手机镜像，确认 `Emulator -imageList -deviceType phone -downloaded true` 能列出镜像。
-3. 在 runner 本机将 `OHOS_SIGN_CONFIG` 指向工作目录外的调试签名配置 `sign-config.json5` 绝对路径。证书、密钥和签名配置都留在本机。
-4. 在仓库 Settings → Secrets and variables → Actions → Variables 添加 `OHOS_EMULATOR_IMAGE`，值取上一步镜像的 `osVersion`，如 `HarmonyOS 7.0.0(26.0.1)`。留空时任务跳过。
+CI 从 HAP 中读取入口、ArkTS 字节码、资源及原生库，核对 ARM64 架构以及 `libentry.so` 导入和 `libkn.so` 导出的桥接符号。校验通过后可在 Actions 下载 `harmonyos-arm64-unsigned`，包含 HAP 和 SHA256SUMS，保留 7 天。构建检查不覆盖安装、启动、AVSession 或升级。
 
-工作流打包调试 HAP，创建临时实例，使用本机 HDC 端口 `15551`，核对实例名后安装应用。它检查首页加载、媒体和系统桥接注册及进程存活，保存日志和截图到 `harmonyos-startup`，退出时清理临时实例。
+手动运行 [HarmonyOS runner capabilities](.github/workflows/ohos-hosts.yml) 可复查 GitHub 托管 Ubuntu ARM64、Ubuntu x64 和 macOS ARM64 的虚拟化及架构条件。各任务摘要列出缺失条件。此工作流仅采集环境信息，不会启动模拟器，也不参与发布检查。当前应用依赖 ARM64 原生库，[Linux 模拟器](https://developer.huawei.com/consumer/en/doc/harmonyOS-Guides/ide-commandline-emulator/)还需要 KVM 和图形渲染节点。
 
 ## 许可证
 

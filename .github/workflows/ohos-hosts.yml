@@ -1,0 +1,61 @@
+name: HarmonyOS runner capabilities (diagnostic only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ohos-hosts.yml]
+
+permissions: {}
+
+jobs:
+  inspect:
+    name: Inspect ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04-arm, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 5
+    steps:
+      - name: Report virtualization, graphics and native ABI prerequisites
+        shell: bash
+        run: |
+          arch=$(uname -m)
+          issues=()
+          if [[ "$arch" != arm64 && "$arch" != aarch64 ]]; then
+            issues+=("HAP requires arm64-v8a")
+          fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            hv=$(sysctl -n kern.hv_support)
+            echo "kern.hv_support=$hv"
+            if [[ "$hv" != 1 ]]; then issues+=("no Hypervisor.framework support"); fi
+          else
+            if [[ -c /dev/kvm ]]; then
+              # Probe the host independently of the runner user's group membership.
+              if ! sudo python3 -c '
+          import fcntl, os
+          with open("/dev/kvm", "r+b", buffering=0) as kvm:
+              print("KVM API version:", fcntl.ioctl(kvm, 0xAE00))  # KVM_GET_API_VERSION
+              os.close(fcntl.ioctl(kvm, 0xAE01, 0))               # KVM_CREATE_VM
+              print("KVM_CREATE_VM succeeded")
+          '; then issues+=("KVM_CREATE_VM failed"); fi
+            else
+              issues+=("no /dev/kvm")
+            fi
+            if [[ -d /dev/dri ]]; then ls -l /dev/dri; fi
+            if ! compgen -G '/dev/dri/renderD*' >/dev/null; then
+              issues+=("no /dev/dri/renderD*")
+            fi
+          fi
+          {
+            echo "### $RUNNER_OS ($arch) · environment inspection only"
+            if (( ${#issues[@]} )); then
+              echo "ARM64 emulator prerequisites missing"
+              printf -- '- %s\n' "${issues[@]}"
+            else
+              echo "Candidate for a boot trial. Device support remains unverified."
+            fi
+            echo
+            echo "No emulator or app was started."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
