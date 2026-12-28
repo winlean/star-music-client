@@ -1,0 +1,53 @@
+name: OpenHarmony ARM64
+on:
+  push:
+    branches: [ci/openharmony-arm64]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: harmonyos-arm64-unsigned
+          run-id: 52319222608
+          github-token: ${{ github.token }}
+          path: build/harmony
+      - name: Install QEMU
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils qemu-system-modules-opengl
+          else
+            brew install qemu
+          fi
+          qemu-system-aarch64 --version
+      - name: Install HDC
+        uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad
+        with:
+          version: '6.1'
+          components: toolchains
+      - name: Download and verify OpenHarmony phone
+        run: bash .github/scripts/setup-openharmony.sh
+      - name: Start the ARM64 phone and wait for the foreground user
+        run: python3 -u .github/scripts/openharmony.py boot
+      - name: Install and launch Star Music
+        run: python3 -u .github/scripts/openharmony.py launch
+      - name: Save device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openharmony-${{ matrix.host }}
+          path: build/openharmony/
+          retention-days: 7
+          if-no-files-found: warn
