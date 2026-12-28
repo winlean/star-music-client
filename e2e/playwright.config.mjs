@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
-  testMatch: 'cloud-library.spec.mjs',
+  testMatch: 'cloud-*.spec.mjs',
   workers: 1,
   // The same browser stays signed in while the emulator runs its Gradle suites.
   timeout: 30 * 60_000,

@@ -108,8 +108,8 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                 } catch (e: CancellationException) {
                     phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Cancelling
                     throw e
-                } catch (_: Exception) {
-                    phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Failed
+                } catch (error: Exception) {
+                    phase = uploadFailurePhase(completed, error)
                 } finally {
                     jsDisposePicker(picker)
                     if (phase == CloudUploadPhase.Cancelling) phase = CloudUploadPhase.Cancelled

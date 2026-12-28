@@ -8,13 +8,24 @@ import com.zxhhyj.sae.data.media.http.MediaHttpTransport
 import com.zxhhyj.sae.data.media.http.createMediaHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.js.Js
+import io.ktor.client.engine.js.JsError
 import io.ktor.client.fetchOptions
+import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.timeout
 import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.toJsString
+import kotlinx.io.IOException
 
 /** 创建浏览器端共享的 Ktor Fetch 客户端。 */
-fun createWasmKtorHttpClient(): HttpClient = createMediaHttpClient(Js)
+fun createWasmKtorHttpClient(): HttpClient = createMediaHttpClient(Js).config {
+    HttpResponseValidator {
+        handleResponseExceptionWithRequest { cause, _ ->
+            // Ktor 3.5.1 wraps rejected browser fetches in Error(JsError), bypassing the
+            // shared network exception handling. Leave cancellation and unrelated errors intact.
+            if (cause is Error && cause.cause is JsError) throw IOException("Browser request failed", cause)
+        }
+    }
+}
 
 /**
  * 基于 Ktor Fetch (`Js`) 引擎的浏览器传输层。

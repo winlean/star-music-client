@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: winlean/star-music-server
-          ref: 9cbebc3e524bc9930f0dec0685e2099741397687
+          ref: 32529673d4c423545e2b3315330d47048101e54d
           path: .ci/server
           persist-credentials: false
 
@@ -176,10 +176,19 @@ jobs:
           from xml.etree import ElementTree
 
           web = ElementTree.parse("e2e/test-results/web.xml").findall(".//testcase")
-          if len(web) != 1 or any(web[0].find(tag) is not None for tag in ("skipped", "failure", "error")):
-              raise SystemExit("Missing, skipped or failed Web and Android sync test")
+          expected = {
+              "Killing Chromium during upload releases the reservation",
+              "Competing browser uploads cannot exceed the last MiB of quota",
+              "Interrupted upload, failed sync and interrupted streaming recover",
+              "Web and Android synchronize the same private cloud library",
+          }
+          passed = {case.get("name") for case in web if
+                    not any(case.find(tag) is not None for tag in ("skipped", "failure", "error"))}
+          if not expected.issubset(passed) or len(passed) != len(web):
+              raise SystemExit(f"Missing or failed Playwright tests: {expected - passed}")
           print("### Chromium ↔ Android 15")
-          print("- Playwright — upload, sync, play, delete and switch accounts passed")
+          for name in sorted(passed):
+              print(f"- Playwright — {name} passed")
           print("### Android 15 · x86_64")
           for module in ("core/data", "app", "app-android"):
               reports = Path(module, "build/outputs/androidTest-results/connected")

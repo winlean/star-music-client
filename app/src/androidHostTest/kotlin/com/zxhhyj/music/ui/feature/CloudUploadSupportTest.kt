@@ -1,5 +1,6 @@
 package com.zxhhyj.music.ui.feature
 
+import com.zxhhyj.starmusic.cloud.CloudHttpException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -7,6 +8,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CloudUploadSupportTest {
+
+    @Test
+    fun quotaAndServerCapacityFailuresAreDistinctFromAnUnconfirmedUpload() {
+        assertEquals(CloudUploadPhase.QuotaExceeded, uploadFailurePhase(false, CloudHttpException(402, "")))
+        assertEquals(CloudUploadPhase.StorageFull, uploadFailurePhase(false, CloudHttpException(507, "")))
+        assertEquals(CloudUploadPhase.Failed, uploadFailurePhase(false, CloudHttpException(500, "")))
+        assertEquals(CloudUploadPhase.Failed, uploadFailurePhase(false, IllegalStateException()))
+        assertEquals(CloudUploadPhase.RefreshFailed, uploadFailurePhase(true, CloudHttpException(402, "")))
+    }
 
     @Test
     fun audioContentTypeMapsSupportedSuffixesOnly() {

@@ -235,6 +235,8 @@
     <string name="cloud_upload_success">上传完成</string>
     <string name="cloud_upload_cancelled">上传请求已取消；如已开始上传，请刷新云曲库确认结果。</string>
     <string name="cloud_upload_invalid_file">请选择带标签的非空 MP3 / FLAC / M4A / WAV 文件，或 MP4 MV</string>
+    <string name="cloud_upload_quota_exceeded">云空间不足，请释放空间或升级套餐。</string>
+    <string name="cloud_upload_storage_full">服务器存储空间不足，请稍后重试。</string>
     <string name="cloud_upload_failed">未能确认上传结果，请先刷新云曲库再重试。</string>
     <string name="cloud_upload_cancelling">正在取消上传…</string>
     <string name="cloud_upload_refresh_failed">文件已上传，但云库刷新失败，请刷新后查看。</string>

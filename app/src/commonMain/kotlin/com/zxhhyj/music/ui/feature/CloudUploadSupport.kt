@@ -30,11 +30,14 @@ import com.zxhhyj.music.resources.cloud_upload_failed
 import com.zxhhyj.music.resources.cloud_upload_invalid_file
 import com.zxhhyj.music.resources.cloud_upload_pick_mp3
 import com.zxhhyj.music.resources.cloud_upload_preparing
+import com.zxhhyj.music.resources.cloud_upload_quota_exceeded
 import com.zxhhyj.music.resources.cloud_upload_refresh_failed
+import com.zxhhyj.music.resources.cloud_upload_storage_full
 import com.zxhhyj.music.resources.cloud_upload_success
 import com.zxhhyj.music.resources.cloud_upload_uploading
 import com.zxhhyj.sae.data.media.http.DEFAULT_MEDIA_HTTP_CONNECT_TIMEOUT_MS
 import com.zxhhyj.sae.data.media.http.DEFAULT_MEDIA_HTTP_READ_TIMEOUT_MS
+import com.zxhhyj.starmusic.cloud.CloudHttpException
 import com.zxhhyj.ui.basic.Button
 import com.zxhhyj.ui.basic.LinearProgressIndicator
 import com.zxhhyj.ui.basic.Text
@@ -68,7 +71,16 @@ internal val CLOUD_UPLOAD_SUFFIXES: List<String> = listOf("mp3", "flac", "m4a", 
 
 internal enum class CloudUploadPhase {
     Idle, Choosing, Preparing, Uploading, Completing, Cancelling, Success, Cancelled,
-    InvalidFile, Failed, RefreshFailed,
+    InvalidFile, Failed, RefreshFailed, QuotaExceeded, StorageFull,
+}
+
+internal fun uploadFailurePhase(completed: Boolean, error: Exception): CloudUploadPhase {
+    if (completed) return CloudUploadPhase.RefreshFailed
+    return when ((error as? CloudHttpException)?.status) {
+        402 -> CloudUploadPhase.QuotaExceeded
+        507 -> CloudUploadPhase.StorageFull
+        else -> CloudUploadPhase.Failed
+    }
 }
 
 private val cancellableCloudUploadPhases = setOf(
@@ -79,6 +91,8 @@ private val cancellableCloudUploadPhases = setOf(
 private val errorCloudUploadPhases = setOf(
     CloudUploadPhase.InvalidFile,
     CloudUploadPhase.Failed,
+    CloudUploadPhase.QuotaExceeded,
+    CloudUploadPhase.StorageFull,
     CloudUploadPhase.RefreshFailed,
 )
 
@@ -234,6 +248,8 @@ internal fun CloudUploadActionUi(
             CloudUploadPhase.Success -> stringResource(Res.string.cloud_upload_success)
             CloudUploadPhase.Cancelled -> stringResource(Res.string.cloud_upload_cancelled)
             CloudUploadPhase.InvalidFile -> stringResource(Res.string.cloud_upload_invalid_file)
+            CloudUploadPhase.QuotaExceeded -> stringResource(Res.string.cloud_upload_quota_exceeded)
+            CloudUploadPhase.StorageFull -> stringResource(Res.string.cloud_upload_storage_full)
             CloudUploadPhase.Failed -> stringResource(Res.string.cloud_upload_failed)
             CloudUploadPhase.RefreshFailed -> stringResource(Res.string.cloud_upload_refresh_failed)
         }
@@ -331,8 +347,8 @@ internal fun NativeCloudUploadAction(
                 } catch (e: CancellationException) {
                     phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Cancelling
                     throw e
-                } catch (_: Exception) {
-                    phase = if (completed) CloudUploadPhase.RefreshFailed else CloudUploadPhase.Failed
+                } catch (error: Exception) {
+                    phase = uploadFailurePhase(completed, error)
                 } finally {
                     runCatching { uploadSource?.close() }
                     if (phase == CloudUploadPhase.Cancelling) phase = CloudUploadPhase.Cancelled

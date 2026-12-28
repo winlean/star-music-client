@@ -15,11 +15,19 @@ Android、Web 和 HarmonyOS 客户端。
 
 ### Android 和 Web 双向同步
 
-推送到 `main`、向 `main` 提交 PR 或手动运行 [CI](.github/workflows/ci.yml) 时，`Android 15 and Web cloud sync` 在同一台 GitHub Ubuntu 运行器上启动 Chromium、Android 15 模拟器（API 35、x86_64）、Ktor 测试服务和独立的 PostgreSQL 16。每次使用空库和两个临时账号，邮件和对象存储使用内存实现。
+推送到 `main`、向 `main` 提交 PR 或手动运行 [CI](.github/workflows/ci.yml) 时，`Android 15 and Web cloud sync` 在同一台 GitHub Ubuntu 运行器上启动 Chromium、Android 15 模拟器（API 35、x86_64）、Ktor 测试服务和独立的 PostgreSQL 16。每次使用空库和五个临时账号，邮件和对象存储使用内存实现。
 
 1. Playwright 在浏览器中登录 A，检查免费套餐，通过文件选择器上传静音 FLAC `CloudWeb`。
-2. Android 登录 A，验证 `CloudWeb` 出现在曲库并从服务端删除。随后上传 `CloudAlpha` 和 `CloudBeta`，播放、切歌、暂停并逐字节核对下载文件。切换到 B 检查隔离，切回 A 检查恢复。
+2. Android 登录 A，验证 `CloudWeb` 出现在曲库并从服务端删除。随后上传 `CloudAlpha` 和 `CloudBeta`，播放、切歌、暂停并逐字节核对下载文件。清空播放队列，阻断模拟器到测试服务的请求，确认离线播放使用下载文件。恢复连接后切换到 B 检查隔离，切回 A 检查恢复。
 3. 原来的浏览器会话点击同步，对照 API 和界面检查曲库只剩 Android 上传的两首歌。验证浏览器收到 HTTP 206、播放进度前进且可以暂停，再从服务端删除 `CloudBeta`，刷新页面后验证登录状态，重新同步并切换到 B 检查隔离。
+
+### 故障恢复
+
+同一个 CI 任务还使用三个专用账号和一段 1 MiB 的静音 WAV。代理只转发到本机测试服务，不修改操作系统的网络设置。
+
+- 上传到 64 KiB 时分别断开连接或强制终止独立的 Chromium 进程。通过另一个 HTTP 客户端确认预占容量归零、没有新增歌曲、入站流量只计入 64 KiB，断线后可重试。
+- 两个浏览器会话争抢最后 1 MiB 空间。验证上传中和上传成功后第二个会话均收到 HTTP 402 及空间不足提示，最终只有一首歌。另一个账号主动重新选择同一文件时，验证两次独立上传得到不同曲目 ID，容量和流量按两份文件计量。同一上传凭证重复提交由服务端 SDK 集成测试验证。
+- 注入同步请求超时和 HTTP 500，核对错误提示、原曲库和重试结果。播放开始后中断音频响应，恢复连接并通过歌曲列表重新播放，确认能读到中断点后的数据。
 
 测试使用 Compose 的可访问性信息定位 Web 控件，由 Chromium 向画布发送点击和键盘事件。Android 测试预设同意隐私政策和通知授权，用 ActivityResult 返回固定文件。系统文件选择器、音质和真实云存储需单独验收。原有设备用例仍覆盖 SQLite 曲库、歌单、媒体索引、语言资源、导航、主题和本地播放。
 

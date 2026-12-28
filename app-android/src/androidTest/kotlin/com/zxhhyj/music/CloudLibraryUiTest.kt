@@ -36,10 +36,15 @@ import com.zxhhyj.music.resources.download_to_device
 import com.zxhhyj.music.resources.library_empty_title
 import com.zxhhyj.music.resources.next_track
 import com.zxhhyj.music.resources.pause
+import com.zxhhyj.sae.domain.model.media.ProviderResult
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -76,7 +81,8 @@ class CloudLibraryUiTest {
             ) as MainActivity
             openAccount()
             val owner = login("a@example.test")
-            if (InstrumentationRegistry.getArguments().getString("webSync") == "true") {
+            val webSync = InstrumentationRegistry.getArguments().getString("webSync") == "true"
+            if (webSync) {
                 verifyAndDeleteWebUpload(owner)
             }
             upload("CloudAlpha")
@@ -102,6 +108,7 @@ class CloudLibraryUiTest {
             assertEquals(owner, download.ownerUserId)
             assertContentEquals(asset(download.songName), File(download.location).readBytes())
             back()
+            if (webSync) verifyOfflinePlayback(download.songName, download.location)
 
             openAccount()
             logout()
@@ -130,6 +137,42 @@ class CloudLibraryUiTest {
                 SettingsController.AgreePrivacyPolicy = consent
             }
         }
+    }
+
+    // Only the Playwright loopback proxy handles these two control requests.
+    private fun linkRequest(path: String, method: String = "POST"): Int {
+        val request = URL(ORIGIN + path).openConnection() as HttpURLConnection
+        return try {
+            request.requestMethod = method
+            request.connectTimeout = 3_000
+            request.readTimeout = 3_000
+            request.useCaches = false
+            request.instanceFollowRedirects = false
+            request.responseCode
+        } finally {
+            request.disconnect()
+        }
+    }
+
+    private fun verifyOfflinePlayback(title: String, location: String) {
+        compose.runOnIdle { PlayerManager.clearPlayList() }
+        await("clear online player") { PlayerManager.currentSong.value == null }
+        try {
+            assertEquals(204, linkRequest("/offline"))
+            assertFailsWith<IOException> { linkRequest("/api/health", "GET") }
+            click(hasText(title) and hasClickAction())
+            waitForPlayback(title)
+            val ref = PlayerManager.currentQueue.value.single { it.name == title }.ref
+            val resolved = runBlocking { withTimeout(5_000) { MediaLibraryController.resolvePlayback(ref) } }
+            assertTrue(resolved is ProviderResult.Success)
+            assertEquals(location, resolved.value.uri)
+            Log.i("CloudUi", "offline playback from the downloaded file verified")
+            click(hasContentDescription(label(Res.string.pause)))
+            await("paused offline playback") { PlayerManager.pause.value }
+        } finally {
+            assertEquals(204, linkRequest("/online"))
+        }
+        assertEquals(200, linkRequest("/api/health", "GET"))
     }
 
     private fun verifyAndDeleteWebUpload(owner: String) {

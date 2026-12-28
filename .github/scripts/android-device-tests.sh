@@ -8,7 +8,11 @@ if [[ "$serial" != emulator-* ]]; then
 fi
 export ANDROID_SERIAL="$serial"
 curl -fsS --max-time 5 http://127.0.0.1:18081/api/health
-"$adb" reverse tcp:18081 tcp:18081
+if [[ "${STAR_WEB_SYNC:-false}" == true ]]; then
+  "$adb" reverse tcp:18081 "tcp:${STAR_TEST_PROXY_PORT:?}"
+else
+  "$adb" reverse tcp:18081 tcp:18081
+fi
 trap '"$adb" reverse --remove tcp:18081' EXIT
 ./gradlew --no-daemon --console=plain --no-parallel --continue \
   --max-workers="${GRADLE_MAX_WORKERS:-2}" -Pandroid.testInstrumentationRunnerArguments.cloudUi=true \

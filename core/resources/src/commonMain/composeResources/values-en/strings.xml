@@ -233,6 +233,8 @@
     <string name="cloud_upload_success">Upload complete</string>
     <string name="cloud_upload_cancelled">Upload request canceled. If upload started, refresh your cloud library to check its outcome.</string>
     <string name="cloud_upload_invalid_file">Choose a non-empty, tagged MP3 / FLAC / M4A / WAV file, or an MP4 MV</string>
+    <string name="cloud_upload_quota_exceeded">Not enough cloud space. Free up space or upgrade your plan.</string>
+    <string name="cloud_upload_storage_full">Server storage is full. Please try again later.</string>
     <string name="cloud_upload_failed">Upload could not be confirmed. Refresh your cloud library before trying again.</string>
     <string name="cloud_upload_cancelling">Canceling upload…</string>
     <string name="cloud_upload_refresh_failed">Uploaded, but the cloud library could not refresh. Please refresh to view it.</string>
