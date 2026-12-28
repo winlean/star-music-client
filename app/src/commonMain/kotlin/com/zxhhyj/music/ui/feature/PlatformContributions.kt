@@ -18,4 +18,7 @@ internal expect fun platformExtraPersonalizeSections(): List<PersonalizeSection>
 internal var cloudUploadInProgress by mutableStateOf(false)
 
 @Composable
-internal expect fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit)
+internal expect fun PlatformCloudUploadAction(
+    onQuotaExceeded: suspend () -> Unit,
+    onUploaded: suspend () -> Unit,
+)

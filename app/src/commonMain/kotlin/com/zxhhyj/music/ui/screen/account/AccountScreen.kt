@@ -687,7 +687,10 @@ private fun CloudLibrarySection(userId: String, refreshSignal: Int = 0) {
                 color = StarTheme.colors.onSurfaceVariant,
             )
         }
-        PlatformCloudUploadAction {
+        PlatformCloudUploadAction(onQuotaExceeded = {
+            quota = null
+            reloadQuota()
+        }) {
             val result = MediaLibraryController.syncStarMusicCloud()
             reloadQuota()
             check(result is ScanResult.Committed)

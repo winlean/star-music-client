@@ -18,7 +18,10 @@ internal actual fun platformExtraPlaybackRows(): List<SettingsRow> = listOf(
 internal actual fun platformExtraPersonalizeSections(): List<PersonalizeSection> = emptyList()
 
 @Composable
-internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
+internal actual fun PlatformCloudUploadAction(
+    onQuotaExceeded: suspend () -> Unit,
+    onUploaded: suspend () -> Unit,
+) {
     NativeCloudUploadAction(
         pickFile = {
             when (val result = OhosCloudUploadPicker.pickSingleAudio(CLOUD_UPLOAD_SUFFIXES)) {
@@ -27,6 +30,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                 is OhosUploadPickResult.Selected -> NativeUploadPickResult.Selected(result.file.toUploadSource())
             }
         },
+        onQuotaExceeded = onQuotaExceeded,
         onUploaded = onUploaded,
     )
 }

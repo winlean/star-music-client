@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -217,9 +218,14 @@ internal fun CloudUploadActionUi(
     phase: CloudUploadPhase,
     busy: Boolean,
     fileName: String,
+    onQuotaExceeded: suspend () -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    // Another device can consume or reserve space while this account page is open.
+    if (phase == CloudUploadPhase.QuotaExceeded) {
+        LaunchedEffect(Unit) { onQuotaExceeded() }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             modifier = Modifier.fillMaxWidth().testTag("cloud-upload"),
@@ -269,6 +275,7 @@ internal fun CloudUploadActionUi(
 @Composable
 internal fun NativeCloudUploadAction(
     pickFile: suspend () -> NativeUploadPickResult,
+    onQuotaExceeded: suspend () -> Unit,
     onUploaded: suspend () -> Unit,
 ) {
     val owner = StarMusicAuthRepository.user?.sub ?: return
@@ -363,6 +370,7 @@ internal fun NativeCloudUploadAction(
             phase = phase,
             busy = busy,
             fileName = fileName,
+            onQuotaExceeded = onQuotaExceeded,
             onStart = ::start,
             onCancel = {
                 phase = CloudUploadPhase.Cancelling

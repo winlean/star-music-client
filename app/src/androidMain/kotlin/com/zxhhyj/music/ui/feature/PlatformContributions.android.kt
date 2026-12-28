@@ -34,7 +34,10 @@ internal actual fun platformExtraPersonalizeSections(): List<PersonalizeSection>
 )
 
 @Composable
-internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
+internal actual fun PlatformCloudUploadAction(
+    onQuotaExceeded: suspend () -> Unit,
+    onUploaded: suspend () -> Unit,
+) {
     NativeCloudUploadAction(
         pickFile = {
             when (val result = AndroidDocumentPicker.pickSingleAudioForUpload()) {
@@ -43,6 +46,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
                 is AndroidUploadPickResult.Selected -> NativeUploadPickResult.Selected(result.file.toUploadSource())
             }
         },
+        onQuotaExceeded = onQuotaExceeded,
         onUploaded = onUploaded,
     )
 }

@@ -108,17 +108,19 @@ test('Competing browser uploads cannot exceed the last MiB of quota', async ({ p
       if (new URL(response.url()).pathname === uploadPath) uploadStatus = response.status();
     });
     await startSlowUpload(first, check, change);
-    async function rejectUpload() {
+    async function rejectUpload(used, reserved) {
       const [rejected] = await Promise.all([second.response('POST', uploadPath), second.upload(wave())]);
       expect(rejected.status()).toBe(402);
       await expect(other.getByText('Not enough cloud space. Free up space or upgrade your plan.')).toBeVisible();
+      await expect(other.getByText(`Cloud storage: ${used} MB / 1 MB`, { exact: true })).toBeVisible();
+      await expect(other.getByText(`Remaining 0 MB · reserved ${reserved} MB`, { exact: true })).toBeVisible();
     }
-    await rejectUpload();
+    await rejectUpload(0, 1);
     await check({ pendingBytes: MiB });
     await change();
     await expect.poll(() => uploadStatus).toBe(201);
     await expect(page.getByText('Upload complete')).toBeVisible();
-    await rejectUpload();
+    await rejectUpload(1, 0);
     await check({ usedBytes: MiB, titles: ['FaultTest'], bytesIn: MiB });
     await second.capture('Quota exhausted');
   } finally {

@@ -26,7 +26,10 @@ import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
 
 @Composable
-internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
+internal actual fun PlatformCloudUploadAction(
+    onQuotaExceeded: suspend () -> Unit,
+    onUploaded: suspend () -> Unit,
+) {
     val owner = StarMusicAuthRepository.user?.sub ?: return
     val server = StarMusicAuthRepository.sessionServerUrl ?: return
     val generation = StarMusicAuthRepository.sessionGeneration
@@ -124,6 +127,7 @@ internal actual fun PlatformCloudUploadAction(onUploaded: suspend () -> Unit) {
             phase = phase,
             busy = busy,
             fileName = fileName,
+            onQuotaExceeded = onQuotaExceeded,
             onStart = ::chooseFile,
             onCancel = {
                 phase = CloudUploadPhase.Cancelling
