@@ -37,7 +37,7 @@ jobs:
 
       - name: Build isolated OpenHarmony test HAP
         run: |
-          bash .github/openharmony/prepare.sh
+          RUNNER_ENVIRONMENT="${{ runner.environment }}" bash .github/openharmony/prepare.sh
           bash .github/scripts/build-ohos-hap.sh
           python3 .github/scripts/verify-ohos-hap.py build/harmony/entry-default-unsigned.hap
       - uses: actions/upload-artifact@v4
