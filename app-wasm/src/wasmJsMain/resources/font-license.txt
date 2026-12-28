@@ -14,8 +14,9 @@ Copyright 1990-2003 Wada Laboratory, the University of Tokyo
 This distribution uses the Apache License, Version 2.0 (the upstream font
 is dual-licensed Apache-2.0 or GPL-3+ with font exception).
 
-The Android build uses the Regular face extracted from the upstream
-wqy-microhei.ttc collection; no glyph outlines were changed.
+The Web build uses a subset of the Regular face from the upstream
+wqy-microhei.ttc collection. The subset includes the original U+2022,
+U+2039 and U+203A glyphs for password masks and navigation.
 
 
                                  Apache License

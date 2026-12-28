@@ -142,6 +142,7 @@ jobs:
 
           web = ElementTree.parse("e2e/test-results/web.xml").findall(".//testcase")
           expected = {
+              "Chinese Web onboarding keeps privacy consent without mobile permissions",
               "Killing Chromium during upload releases the reservation",
               "Competing browser uploads cannot exceed the last MiB of quota",
               "Interrupted upload, failed sync and interrupted streaming recover",

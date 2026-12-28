@@ -64,7 +64,7 @@ jobs:
       contents: read
     with:
       client_ref: ${{ github.sha }}
-      server_ref: 32529673d4c423545e2b3315330d47048101e54d
+      server_ref: b480e4a1d80d9cf480b44dc0fc80c18f7e74ca5c
 
   verify-ohos:
     name: Verify HarmonyOS Boundaries & KLIB (ohosArm64)
