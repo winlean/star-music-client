@@ -2,7 +2,7 @@ name: OpenHarmony ARM64
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/openharmony]
   pull_request:
     branches: [main]
   workflow_dispatch:
