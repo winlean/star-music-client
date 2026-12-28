@@ -143,7 +143,7 @@ export class IapBridge {
           if (err?.code === iap.IAPErrorCode.PURCHASE_FINISHED) {
             this.reply(requestId, { status: 'ok' });
           } else {
-            throw error;
+            throw error as Error;
           }
         }
         break;
