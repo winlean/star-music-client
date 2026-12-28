@@ -57,7 +57,9 @@ npm --prefix e2e test
 
 CI 从 HAP 中读取入口、ArkTS 字节码、资源及原生库，核对 ARM64 架构以及 `libentry.so` 导入和 `libkn.so` 导出的桥接符号。校验通过后可在 Actions 下载 `harmonyos-arm64-unsigned`，包含 HAP 和 SHA256SUMS，保留 7 天。构建检查不覆盖安装、启动、AVSession 或升级。
 
-手动运行 [HarmonyOS runner capabilities](.github/workflows/ohos-hosts.yml) 可复查 GitHub 托管 Ubuntu ARM64、Ubuntu x64 和 macOS ARM64 的虚拟化及架构条件。各任务摘要列出缺失条件。此工作流仅采集环境信息，不会启动模拟器，也不参与发布检查。当前应用依赖 ARM64 原生库，[Linux 模拟器](https://developer.huawei.com/consumer/en/doc/harmonyOS-Guides/ide-commandline-emulator/)还需要 KVM 和图形渲染节点。
+[HarmonyOS runner capabilities](.github/workflows/ohos-hosts.yml) 在该工作流文件变更或手动触发时检查 GitHub 托管 Ubuntu ARM64 和 x64 的虚拟化、架构及图形节点。手动触发时勾选 `include_macos` 可额外检查 Apple Silicon，可能需要排队。此工作流仅采集环境信息，不会启动模拟器，也不参与发布检查。
+
+当前应用依赖 ARM64 原生库。[Linux 模拟器](https://developer.huawei.com/consumer/en/doc/harmonyOS-Guides/ide-commandline-emulator/)还需要 KVM 和图形渲染节点。[GitHub 托管的 ARM64 macOS](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#limitations-for-arm64-macos-runners) 不支持嵌套虚拟化。
 
 ## 许可证
 
