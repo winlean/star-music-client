@@ -59,7 +59,19 @@ CI 从 HAP 中读取入口、ArkTS 字节码、资源及原生库，核对 ARM64
 
 [HarmonyOS runner capabilities](.github/workflows/ohos-hosts.yml) 在该工作流文件变更或手动触发时检查 GitHub 托管 Ubuntu ARM64 和 x64 的虚拟化、架构及图形节点。手动触发时勾选 `include_macos` 可额外检查 Apple Silicon，可能需要排队。此工作流仅采集环境信息，不会启动模拟器，也不参与发布检查。
 
-当前应用依赖 ARM64 原生库。[Linux 模拟器](https://developer.huawei.com/consumer/en/doc/harmonyOS-Guides/ide-commandline-emulator/)还需要 KVM 和图形渲染节点。[GitHub 托管的 ARM64 macOS](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#limitations-for-arm64-macos-runners) 不支持嵌套虚拟化。
+当前应用依赖 ARM64 原生库。[华为官方 Linux 模拟器](https://developer.huawei.com/consumer/en/doc/harmonyOS-Guides/ide-commandline-emulator/)还需要 KVM 和图形渲染节点。[GitHub 托管的 ARM64 macOS](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#limitations-for-arm64-macos-runners) 不支持嵌套虚拟化。
+
+### OpenHarmony ARM64 自动化测试
+
+推送到 `main`、向 `main` 提交 PR 或手动运行 [OpenHarmony ARM64](.github/workflows/openharmony.yml) 时，GitHub 托管的 Ubuntu 运行器用 QEMU TCG 启动 [OpenHarmony 7 手机镜像](https://github.com/harmony-contrib/ohos-qemu/releases/tag/v20261213)。工作流固定镜像版本和 SHA-256，无需 KVM、Mac、签名密钥或外部设备。
+
+1. 构建任务在独立工作目录中加入[测试入口和流程](.github/openharmony/)，保留应用的 ArkTS 页面、Compose、原生库和播放器。仅本次临时虚拟机启用未签名 HAP 安装。请勿分发 `openharmony-cloud-test-hap`。
+2. 设备任务创建独立 PostgreSQL 16 和 Ktor 测试服务，通过 HDC 反向转发连接运行器的本地端口。应用启动后检查页面加载、媒体、系统及内购桥接注册。
+3. 测试代码调用客户端业务接口，以仓库中的静音 FLAC 代替文件选择结果。验证 A 账号登录、上传、同步、播放进度和暂停、下载文件内容，随后验证切到 B 时数据隔离、切回 A 后恢复以及云端删除。
+4. 在固定的 540 × 960 英文手机界面上，UiTest 点击底栏，从曲库进入“更多”并返回。Tesseract 识别每张截图中至少两个对应页面的控件文字。
+5. 在 Actions 的 `openharmony-cloud` 产物中查看设备截图、启动日志和 `cloud-flow.txt`。启动或业务失败时会尝试保存系统日志和故障截图。
+
+这项测试独立于常规 HarmonyOS 构建和发布检查。它不验证系统文件选择器、华为支付、实际听感或商业版 HarmonyOS 真机行为。
 
 ## 许可证
 
