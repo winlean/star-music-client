@@ -1,4 +1,5 @@
-"""Run Star Music on a fresh ARM64 OpenHarmony phone in a GitHub-hosted job."""
+"""Run Star Music on a fresh Eclipse Oniro ARM64 phone in a GitHub-hosted job."""
+import csv
 import os
 import re
 import signal
@@ -46,9 +47,9 @@ def wait_for_guest(process):
             if TARGET not in hdc("list", "targets").split():
                 print(hdc("tconn", TARGET, timeout=10))
             else:
-                state = shell('uname -m; param get bootevent.account.ready; hidumper -s AccountMgr -a "-os_account_infos"')
+                state = shell('uname -m; param get bootevent.boot.completed; hidumper -s AccountMgr -a "-os_account_infos"')
                 (OUT / "account.log").write_text(state)
-                if ("aarch64" in state and re.search(r'ID:\s*100\b', state)
+                if (state.splitlines()[:2] == ["aarch64", "true"] and re.search(r'ID:\s*100\b', state)
                         and re.search(r'isForeground:\s*(1|true)\b', state)):
                     print(state)
                     print(shell("param get const.product.software.version; param get const.ohos.apiversion"))
@@ -56,7 +57,7 @@ def wait_for_guest(process):
         except (subprocess.TimeoutExpired, RuntimeError) as error:
             print(f"HDC still starting: {error}")
         time.sleep(6)
-    raise RuntimeError("OpenHarmony account 100 did not reach the foreground")
+    raise RuntimeError("Oniro failed to boot into account 100")
 
 
 def app_pids():
@@ -95,29 +96,64 @@ def screenshot(name):
     return path
 
 
+def read_screen(tsv, tab):
+    # Compose can present as a single surface to ArkUI. Locate the rendered
+    # label in the bottom bar, never the same word in a heading or list row.
+    rows = csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE)
+    page = next(rows)
+    width, height = int(page["width"]), int(page["height"])
+    words, matches = set(), []
+    for row in rows:
+        word = row["text"].lower().strip(" .,:;!?")
+        if not word:
+            continue
+        x = int(row["left"]) + int(row["width"]) // 2
+        y = int(row["top"]) + int(row["height"]) // 2
+        if y < height * 0.88:
+            words.add(word)
+        elif word == tab and 0 < x < width and y < height:
+            matches.append((x, y))
+    return words, matches[0] if len(matches) == 1 else None
+
+
+def save_layout(page):
+    # Diagnostic only: some Compose versions expose no individual controls.
+    try:
+        result = shell("uitest dumpLayout", timeout=90)
+        path = re.search(r"saved to:\s*(/data/[\w./-]+\.json)", result, re.I)
+        if path:
+            print(device("file", "recv", path[1], str((OUT / f"{page}.json").resolve())))
+        else:
+            print(f"No UiTest layout: {result}")
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"UiTest layout unavailable: {error}")
+
+
 def check_navigation(pid):
-    # The phone profile is fixed at 540 x 960. Check rendered text independently
-    # of the ArkUI accessibility tree, which can expose only a Compose surface.
     library = {"albums", "artists", "playlists", "songs"}
     more = {"account", "downloads", "playback", "personalization", "audio", "miscellaneous", "about"}
-    for page, tab_x, labels in [("library", None, library), ("more", 405, more), ("return", 135, library)]:
-        if tab_x is not None:
-            print(shell(f"uitest uiInput click {tab_x} 910", timeout=90))
+    for page, labels, next_tab in [("library", library, "more"), ("more", more, "library"), ("return", library, None)]:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             time.sleep(4)
             path = screenshot(page)
-            text = subprocess.check_output(
-                ["tesseract", str(path), "stdout", "-l", "eng", "--psm", "11"], text=True, timeout=20,
+            tsv = subprocess.check_output(
+                ["tesseract", str(path), "stdout", "-l", "eng", "--psm", "11", "tsv"], text=True, timeout=20,
             )
-            (OUT / f"{page}.txt").write_text(text)
+            (OUT / f"{page}.tsv").write_text(tsv)
             require_original_process(pid)
-            found = labels.intersection(re.findall("[a-z]+", text.lower()))
-            if len(found) >= 2:
+            words, point = read_screen(tsv, next_tab)
+            found = labels & words
+            if len(found) >= 2 and (not next_tab or point):
                 print(f"{page}: {sorted(found)}")
+                save_layout(page)
+                require_original_process(pid)
+                if point:
+                    print(f"Click {next_tab} at OCR label center {point}")
+                    print(shell(f"uitest uiInput click {point[0]} {point[1]}", timeout=90))
                 break
         else:
-            raise RuntimeError(f"Did not see the expected {page} controls")
+            raise RuntimeError(f"Could not verify {page} or locate a unique tab {next_tab}")
 
 
 def launch():
@@ -129,23 +165,17 @@ def launch():
     if "install bundle successfully" not in install:
         raise RuntimeError(f"Failed installing the test HAP: {install}")
     print(install)
-    # On TCG the user can be active long before SceneBoard can handle a launch.
-    deadline = time.monotonic() + 300
+    # Oniro dismisses the keyguard automatically, sometimes well after boot.
+    deadline = time.monotonic() + 480
     while time.monotonic() < deadline:
-        if shell("param get init.sceneboard.finish").strip() == "true":
-            break
-        time.sleep(5)
-    else:
-        raise RuntimeError("SceneBoard never finished starting")
-    for attempt in range(3):
         print(shell("power-shell wakeup; power-shell timeout -o 1800000"))
-        if attempt:
-            print(shell("uitest uiInput swipe 270 830 270 120 1000", timeout=90))
-        time.sleep(10)
         start = shell("aa start -a EntryAbility -b " + BUNDLE, timeout=120)
         print(start)
         if "10106102" not in start:
             break
+        time.sleep(5)
+    else:
+        raise RuntimeError("Oniro keyguard did not unlock")
     if "start ability successfully" not in start.lower():
         raise RuntimeError(f"Could not launch EntryAbility: {start}")
     deadline = time.monotonic() + 240
@@ -184,7 +214,7 @@ def check_flow(pid):
         if tuple(report.splitlines()) == STEPS:
             check_navigation(pid)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                print("### OpenHarmony ARM64 · Star Music", file=summary)
+                print("### Eclipse Oniro ARM64 · Star Music", file=summary)
                 for step in STEPS:
                     print(f"- {step}", file=summary)
                 print("- UiTest · Library → More → Library", file=summary)
@@ -210,9 +240,9 @@ def diagnostics():
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    launcher, = (Path(os.environ["RUNNER_TEMP"]) / "phone").rglob("launch/linux.sh")
-    command = ["bash", str(launcher), "--headless", "--accel", "tcg", "--hdc-port", TARGET.split(":")[1],
-               "--audio", "none", "--allow-unsigned-hap", "--lang", "en", "-r", "540x960", "-s", "4", "-m", "4096"]
+    launcher = Path(os.environ["RUNNER_TEMP"]) / "oniro/images/run.sh"
+    command = ["bash", str(launcher), "--headless", "--accel", "tcg", "--connect", TARGET,
+               "--audio", "none", "--gpu", "off", "-r", "540x960", "-s", "4", "-m", "4096M"]
     with (OUT / "qemu.log").open("w") as log:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
                                    stderr=subprocess.STDOUT, start_new_session=True)
