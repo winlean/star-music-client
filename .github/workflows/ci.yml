@@ -58,7 +58,7 @@ jobs:
           test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
 
   build-android:
-    name: Build Android Debug APK
+    name: Android 15 and Web cloud sync
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: winlean/star-music-server
-          ref: 2e0766e647f5e7981feb0d25527ef614073fa97e
+          ref: 9cbebc3e524bc9930f0dec0685e2099741397687
           path: .ci/server
           persist-credentials: false
 
@@ -93,7 +93,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd
+            cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -113,6 +113,25 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Node for Playwright
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+
+      - name: Build Web client for the loopback API
+        run: |
+          ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
+            -PwebUiTest=true :app-wasm:wasmJsBrowserDistribution
+          test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
 
       - name: Start isolated cloud API and media node
         working-directory: .ci/server
@@ -139,7 +158,7 @@ jobs:
       - name: Enable KVM for the runner
         run: sudo chown "$(id -u)" /dev/kvm
 
-      - name: Build APK and run Android 15 device tests
+      - name: Run Playwright and Android device tests on the same library
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -147,7 +166,7 @@ jobs:
           target: default
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on
-          script: bash .github/scripts/android-device-tests.sh
+          script: npm --prefix e2e test
 
       - name: Check APK and device test results
         run: |
@@ -156,6 +175,11 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
 
+          web = ElementTree.parse("e2e/test-results/web.xml").findall(".//testcase")
+          if len(web) != 1 or any(web[0].find(tag) is not None for tag in ("skipped", "failure", "error")):
+              raise SystemExit("Missing, skipped or failed Web and Android sync test")
+          print("### Chromium ↔ Android 15")
+          print("- Playwright — upload, sync, play, delete and switch accounts passed")
           print("### Android 15 · x86_64")
           for module in ("core/data", "app", "app-android"):
               reports = Path(module, "build/outputs/androidTest-results/connected")
@@ -171,6 +195,16 @@ jobs:
               if not passed or passed != len(cases):
                   raise SystemExit(f"Missing, skipped or failed device tests in {module}")
           PY
+
+      - name: Upload Playwright report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-android-cloud-sync
+          retention-days: 7
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/web.xml
 
       - name: Upload Android test reports and logcat
         if: ${{ !cancelled() }}

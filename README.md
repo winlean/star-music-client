@@ -11,26 +11,35 @@ Android、Web 和 HarmonyOS 客户端。
 
 `app-android` 的发布签名由 CI 密钥提供；仓库不包含 release keystore。
 
-## GitHub Actions 模拟器测试
+## GitHub Actions 端到端测试
 
-### Android
+### Android 和 Web 双向同步
 
-[CI](.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交 PR 或手动运行时触发。`Build Android Debug APK` 使用 GitHub 托管的 Ubuntu 和 KVM 启动 Android 15（API 35、x86_64）。无需连接手机或配置测试账号。
+推送到 `main`、向 `main` 提交 PR 或手动运行 [CI](.github/workflows/ci.yml) 时，`Android 15 and Web cloud sync` 在同一台 GitHub Ubuntu 运行器上启动 Chromium、Android 15 模拟器（API 35、x86_64）、Ktor 测试服务和独立的 PostgreSQL 16。每次使用空库和两个临时账号，邮件和对象存储使用内存实现。
 
-设备测试覆盖 SQLite 曲库、歌单和索引、语言资源、Compose 导航和主题。`PlaybackSmokeTest` 启动主界面，用仓库内的静音 FLAC 验证元数据、播放进度、暂停、跳转和恢复。
+1. Playwright 在浏览器中登录 A，检查免费套餐，通过文件选择器上传静音 FLAC `CloudWeb`。
+2. Android 登录 A，验证 `CloudWeb` 出现在曲库并从服务端删除。随后上传 `CloudAlpha` 和 `CloudBeta`，播放、切歌、暂停并逐字节核对下载文件。切换到 B 检查隔离，切回 A 检查恢复。
+3. 原来的浏览器会话点击同步，对照 API 和界面检查曲库只剩 Android 上传的两首歌。验证浏览器收到 HTTP 206、播放进度前进且可以暂停，再从服务端删除 `CloudBeta`，刷新页面后验证登录状态，重新同步并切换到 B 检查隔离。
 
-`CloudLibraryUiTest` 通过 Compose 控件登录账号 A、上传两首带不同标题的静音 FLAC、播放、切歌、暂停和下载，并逐字节核对下载文件。随后登录 B，检查媒体库、播放队列和下载记录隔离，再切回 A 验证恢复。测试预设同意隐私政策和通知授权，用 Android ActivityResult 返回固定文件，保留应用的读取、上传和播放流程。系统文件选择器、音质和真实云存储需单独验收。
+测试使用 Compose 的可访问性信息定位 Web 控件，由 Chromium 向画布发送点击和键盘事件。Android 测试预设同意隐私政策和通知授权，用 ActivityResult 返回固定文件。系统文件选择器、音质和真实云存储需单独验收。原有设备用例仍覆盖 SQLite 曲库、歌单、媒体索引、语言资源、导航、主题和本地播放。
 
-Android 任务从 CI 中指定的 `star-music-server` 提交启动 JVM 测试服务和 PostgreSQL 16，邮件与对象存储使用内存实现。协议或测试服务变动时同步更新 `Checkout the matching test server` 的 `ref`。CI 会检查云曲库用例确实执行，缺失、失败或跳过都会导致任务失败。运行页面的 `android-35-device-tests` 提供 HTML、JUnit XML 和 logcat，保留 7 天。
+`-PwebUiTest=true` 只为联调构建启用 `http://127.0.0.1:18081`。Playwright 从本地分发目录加载页面，只放行该地址的 API 请求。常规 Web 构建在另一个任务中使用默认服务地址。协议或测试服务变动时应同步更新 CI 中 `Checkout the matching test server` 的 `ref`。
 
-本地复现时请启动独立的 Android 15 手机模拟器，并按服务端 README 中的「Android 模拟器联调服务」启动全新测试库和服务。用 `adb devices` 确认序列号。Gradle 会安装并卸载应用，请勿指定日常使用的设备。
+在 Actions 运行页下载 `web-android-cloud-sync` 查看 Playwright 报告和截图，下载 `android-35-device-tests` 查看设备用例报告和 logcat。两份报告保留 7 天。缺失、失败或跳过用例会导致检查失败。
+
+### 本地复现
+
+准备 JDK 25、Node.js 24 和一个全新的 Android 15 手机模拟器。按 [服务端 README](https://github.com/winlean/star-music-server#web-与-android-模拟器联调服务) 初始化专用空库，在另一个终端运行 `:server-native:runAndroidUiTestServer`。每轮测试都会修改曲库，重新运行前请使用新的测试库。用 `adb devices` 确认序列号。Gradle 会安装并卸载应用，请勿指定日常使用的设备。
 
 ```sh
 export ANDROID_SERIAL=emulator-5554
-bash .github/scripts/android-device-tests.sh
+npm --prefix e2e ci --ignore-scripts
+e2e/node_modules/.bin/playwright install --only-shell chromium
+./gradlew -PwebUiTest=true :app-wasm:wasmJsBrowserDistribution
+npm --prefix e2e test
 ```
 
-只运行原有本地设备测试时，可直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`。未传入 `cloudUi=true` 时，云曲库用例跳过。
+仅测试 Android 云曲库时，在全新测试环境运行 `bash .github/scripts/android-device-tests.sh`。不启动测试服务时，可以直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`，云曲库用例会跳过。
 
 ### HarmonyOS（可选）
 

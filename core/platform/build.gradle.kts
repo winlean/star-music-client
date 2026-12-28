@@ -58,10 +58,13 @@ kotlin {
 val appBuildVersion = rootProject.extra["appBuildVersion"] as String
 val appBuildVersionCode = rootProject.extra["appBuildVersionCode"] as Int
 
+val webUiTest = providers.gradleProperty("webUiTest").map { it.toBooleanStrict() }.orElse(false)
+
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outputDir = layout.buildDirectory.dir("generated/buildInfo/kotlin")
     inputs.property("versionName", appBuildVersion)
     inputs.property("versionCode", appBuildVersionCode)
+    inputs.property("webUiTest", webUiTest)
     outputs.dir(outputDir)
     doLast {
         val file = outputDir.get().file("com/zxhhyj/music/platform/BuildInfo.kt").asFile
@@ -72,6 +75,7 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
 
             internal const val APP_BUILD_VERSION_NAME: String = "$appBuildVersion"
             internal const val APP_BUILD_VERSION_CODE: Int = $appBuildVersionCode
+            internal const val WEB_UI_TEST: Boolean = ${webUiTest.get()}
             """.trimIndent()
         )
     }

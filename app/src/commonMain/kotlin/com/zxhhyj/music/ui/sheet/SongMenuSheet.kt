@@ -1,5 +1,7 @@
 package com.zxhhyj.music.ui.sheet
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.domain.library.TagEditingService
@@ -90,7 +92,7 @@ fun SongMenuSheet(
     val isCloudSong = songBean.sourceId?.startsWith("star-music-cloud") == true
     val songKey = songBean.storageKey()
     val downloadedCopy = DownloadedTrackRegistry.find(songKey)
-    MusicLazyColumn {
+    MusicLazyColumn(contentModifier = Modifier.testTag("song-menu-list")) {
         item {
             ItemSpacer()
         }

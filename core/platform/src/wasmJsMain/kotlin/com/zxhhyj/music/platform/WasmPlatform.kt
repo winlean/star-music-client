@@ -28,7 +28,8 @@ actual val platformExternalStoragePath: String = ""
 /** 浏览器端无本地封面落盘目录，返回空串。 */
 actual val coverFilesDirPath: String = ""
 
-actual fun defaultMusicServerUrl(): String = "https://music.zxhhyj.com"
+actual fun defaultMusicServerUrl(): String =
+    if (WEB_UI_TEST) "http://127.0.0.1:18081" else "https://music.zxhhyj.com"
 
 actual val usesMacShortcutSymbols: Boolean
     get() = jsIsMacPlatform()

@@ -30,6 +30,8 @@ import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.account
+import com.zxhhyj.music.resources.delete
+import com.zxhhyj.music.resources.delete_from_server
 import com.zxhhyj.music.resources.download_to_device
 import com.zxhhyj.music.resources.library_empty_title
 import com.zxhhyj.music.resources.next_track
@@ -74,6 +76,9 @@ class CloudLibraryUiTest {
             ) as MainActivity
             openAccount()
             val owner = login("a@example.test")
+            if (InstrumentationRegistry.getArguments().getString("webSync") == "true") {
+                verifyAndDeleteWebUpload(owner)
+            }
             upload("CloudAlpha")
             upload("CloudBeta")
             showLibrary()
@@ -125,6 +130,24 @@ class CloudLibraryUiTest {
                 SettingsController.AgreePrivacyPolicy = consent
             }
         }
+    }
+
+    private fun verifyAndDeleteWebUpload(owner: String) {
+        showLibrary()
+        waitNode(hasText("CloudWeb"))
+        val webTrack = songs.single()
+        assertEquals("CloudWeb", webTrack.songName)
+        assertEquals(starMusicCloudSourceId(owner, ORIGIN), webTrack.sourceId)
+        click(hasTestTag("song-menu"))
+        val menu = hasTestTag("song-menu-list")
+        waitNode(menu)
+        val delete = hasText(label(Res.string.delete)) and hasClickAction()
+        compose.onNode(menu).performScrollToNode(delete)
+        click(delete)
+        click(hasText(label(Res.string.delete_from_server)) and hasClickAction())
+        waitNode(hasText(label(Res.string.library_empty_title)))
+        assertTrue(songs.isEmpty())
+        openAccount()
     }
 
     private fun label(resource: StringResource) = runBlocking { getString(resource) }
