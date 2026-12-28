@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify the device process checks
+        run: python3 .github/scripts/test_openharmony.py
+
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:

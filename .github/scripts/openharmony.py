@@ -59,6 +59,30 @@ def wait_for_guest(process):
     raise RuntimeError("OpenHarmony account 100 did not reach the foreground")
 
 
+def app_pids():
+    # During a freeze dump, pidof can include short-lived children with the app's name.
+    raw = shell("pidof " + BUNDLE + " || true")
+    if not raw:
+        return set()
+    if not all(field.isdecimal() for field in raw.split()):
+        raise RuntimeError(f"Unexpected pidof output: {raw!r}")
+    return set(raw.split())
+
+
+def require_original_process(pid):
+    # Never adopt a new PID. A single empty HDC read is inconclusive under heavy TCG load.
+    for attempt in range(3):
+        current = app_pids()
+        if pid in current:
+            if len(current) > 1:
+                print(f"Original PID {pid} still present alongside {sorted(current - {pid})}")
+            return
+        print(f"Expected PID {pid}, saw {sorted(current)}")
+        if current or attempt == 2:
+            raise RuntimeError(f"Star Music exited or restarted (original PID {pid}, now {sorted(current)})")
+        time.sleep(2)
+
+
 def screenshot(name):
     path = OUT / (name + ".jpeg")
     remote = "/data/local/tmp/" + path.name
@@ -87,8 +111,7 @@ def check_navigation(pid):
                 ["tesseract", str(path), "stdout", "-l", "eng", "--psm", "11"], text=True, timeout=20,
             )
             (OUT / f"{page}.txt").write_text(text)
-            if shell("pidof " + BUNDLE) != pid:
-                raise RuntimeError("Star Music exited during navigation")
+            require_original_process(pid)
             found = labels.intersection(re.findall("[a-z]+", text.lower()))
             if len(found) >= 2:
                 print(f"{page}: {sorted(found)}")
@@ -126,20 +149,24 @@ def launch():
     if "start ability successfully" not in start.lower():
         raise RuntimeError(f"Could not launch EntryAbility: {start}")
     deadline = time.monotonic() + 240
-    first_pid = None
+    pid = None
     while time.monotonic() < deadline:
-        pid = shell("pidof " + BUNDLE + " || true")
-        if first_pid and first_pid != pid:
-            raise RuntimeError("Star Music exited or restarted during startup")
-        if pid.isdecimal():
-            first_pid = pid
-            logs = shell("hilog -x -P " + pid)
-            (OUT / "app.log").write_text(logs)
-            if "Compose controller creation failed" in logs or "Exception creating compose controller" in logs:
-                raise RuntimeError("Compose initialization failed")
-            if all(marker in logs for marker in BRIDGES):
-                print(f"Star Music opened with all three bridges (PID {pid})")
-                return pid
+        if pid is None:
+            candidates = app_pids()
+            if len(candidates) != 1:
+                time.sleep(3)
+                continue
+            pid, = candidates
+            print(f"Tracking Star Music PID {pid}")
+        else:
+            require_original_process(pid)
+        logs = shell("hilog -x -P " + pid, timeout=60)
+        (OUT / "app.log").write_text(logs)
+        if "Compose controller creation failed" in logs or "Exception creating compose controller" in logs:
+            raise RuntimeError("Compose initialization failed")
+        if all(marker in logs for marker in BRIDGES):
+            print(f"Star Music opened with all three bridges (PID {pid})")
+            return pid
         time.sleep(5)
     raise RuntimeError("Startup incomplete")
 
@@ -153,8 +180,7 @@ def check_flow(pid):
             (OUT / "cloud-flow.txt").write_text(report)
             print(report)
             previous = report
-        if shell("pidof " + BUNDLE) != pid:
-            raise RuntimeError("Application exited or restarted")
+        require_original_process(pid)
         if tuple(report.splitlines()) == STEPS:
             check_navigation(pid)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
