@@ -8,6 +8,16 @@ from unittest.mock import patch
 import openharmony
 
 
+class BootTest(unittest.TestCase):
+    def test_ignores_padding_on_oniro_boot_flag(self):
+        state = "aarch64\r\ntrue \r\n\nOsAccount info:\n    ID: 100\n\tisForeground: 1\n"
+        self.assertTrue(openharmony.guest_ready(state))
+        for invalid in (state.replace("true", "false"), state.replace("aarch64", "x86_64"),
+                        state.replace("100", "101"), state.replace("isForeground: 1", "isForeground: 0")
+                        + "ID: 101\nisForeground: 1"):
+            self.assertFalse(openharmony.guest_ready(invalid))
+
+
 class ProcessCheckTest(unittest.TestCase):
     def check_samples(self, *samples):
         with patch.object(openharmony, "shell", side_effect=samples), patch("time.sleep"):

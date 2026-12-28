@@ -39,6 +39,16 @@ def shell(command, timeout=30):
     return device("shell", command, timeout=timeout)
 
 
+def guest_ready(state):
+    # Oniro's param get can pad the boot flag with a trailing space.
+    lines = [line.strip() for line in state.splitlines() if line.strip()]
+    if lines[:2] != ["aarch64", "true"]:
+        return False
+    accounts = re.split(r"(?m)^ID:\s*", "\n".join(lines[2:]))[1:]
+    return any(account.splitlines()[:1] == ["100"] and
+               re.search(r"(?m)^isForeground:\s*(1|true)$", account) for account in accounts)
+
+
 def wait_for_guest(process):
     deadline = time.monotonic() + 1200
     while time.monotonic() < deadline:
@@ -50,8 +60,7 @@ def wait_for_guest(process):
             else:
                 state = shell('uname -m; param get bootevent.boot.completed; hidumper -s AccountMgr -a "-os_account_infos"')
                 (OUT / "account.log").write_text(state)
-                if (state.splitlines()[:2] == ["aarch64", "true"] and re.search(r'ID:\s*100\b', state)
-                        and re.search(r'isForeground:\s*(1|true)\b', state)):
+                if guest_ready(state):
                     print(state)
                     print(shell("param get const.product.software.version; param get const.ohos.apiversion"))
                     return
