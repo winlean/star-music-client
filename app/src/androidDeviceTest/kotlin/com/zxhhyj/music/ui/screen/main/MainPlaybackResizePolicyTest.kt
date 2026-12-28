@@ -36,7 +36,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** 只组合 controller 的生命周期，验证宽度重组不会重建它们。/ Compose only controller lifetimes to verify width recomposition never rebuilds the shell, stacks, or player layer, without UI or platform services. */
-@kotlin.test.Ignore("Needs an Android runtime: the Compose runtime calls android.os.Trace, which the host test JVM does not mock.")
 class MainPlaybackResizePolicyTest {
 
     @Test

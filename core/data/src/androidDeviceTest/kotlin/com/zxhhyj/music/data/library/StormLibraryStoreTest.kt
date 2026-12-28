@@ -14,7 +14,6 @@ import kotlin.test.assertTrue
  * Storm 库存储的「往返 / 顺序 / 空状态」测试。
  * Round-trip, ordering and empty-state tests for the Storm-backed library store.
  */
-@kotlin.test.Ignore("Needs an Android runtime: androidx.sqlite.bundled ships its native driver only as an Android .so.")
 class StormLibraryStoreTest {
 
     private fun tempDbFile(): File =

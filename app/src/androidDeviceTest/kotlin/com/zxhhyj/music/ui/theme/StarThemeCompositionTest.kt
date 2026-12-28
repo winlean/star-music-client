@@ -42,7 +42,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** 只运行 Compose runtime 的有界主题回归，不创建窗口或访问平台服务。 / Bounded theme regressions using only Compose runtime, without windows or platform services. */
-@kotlin.test.Ignore("Needs an Android runtime: the Compose runtime calls android.os.Trace, which the host test JVM does not mock.")
 class StarThemeCompositionTest {
     @Test
     fun nestedColorOverrideInheritsTypographyAndShapesWithoutLeakingColors() {

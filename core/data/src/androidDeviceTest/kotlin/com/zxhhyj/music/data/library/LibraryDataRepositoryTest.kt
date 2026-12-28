@@ -19,7 +19,6 @@ import kotlin.test.assertTrue
  * 可观察仓库测试：加载门、异步落盘、写失败不回滚内存状态。
  * Observable repository tests: load gate, async persistence and failure isolation.
  */
-@kotlin.test.Ignore("Needs an Android runtime: androidx.sqlite.bundled ships its native driver only as an Android .so.")
 class LibraryDataRepositoryTest {
 
     private fun tempDbFile(): File =

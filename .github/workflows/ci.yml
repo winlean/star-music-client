@@ -60,8 +60,11 @@ jobs:
   build-android:
     name: Build Android Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
     env:
-      GRADLE_MAX_WORKERS: '4'
+      GRADLE_MAX_WORKERS: '2'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -78,8 +81,9 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: Cache Android SDK & NDK
-        uses: actions/cache@v4
+      # verify-and-web saves the common SDK cache without emulator images.
+      - name: Restore Android SDK & NDK
+        uses: actions/cache/restore@v4
         with:
           path: ~/.gradle/caches/star-music-client
           key: client-android-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -90,11 +94,51 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble debug APK
+      - name: Enable KVM for the runner
+        run: sudo chown "$(id -u)" /dev/kvm
+
+      - name: Build APK and run Android 15 device tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on
+          script: >-
+            ./gradlew --no-daemon --console=plain --no-parallel --continue
+            --max-workers="$GRADLE_MAX_WORKERS" :app-android:assembleDebug
+            :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest
+            :app-android:connectedDebugAndroidTest
+
+      - name: Check APK and device test results
         run: |
-          ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" :app-android:assembleDebug
           test -s app-android/build/outputs/apk/debug/app-android-debug.apk
-          ls -lh app-android/build/outputs/apk/debug/app-android-debug.apk
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          print("### Android 15 · x86_64")
+          for module in ("core/data", "app", "app-android"):
+              reports = Path(module, "build/outputs/androidTest-results/connected")
+              cases = [case for xml in reports.rglob("TEST-*.xml")
+                       for case in ElementTree.parse(xml).iter("testcase")]
+              passed = sum(all(case.find(tag) is None for tag in ("skipped", "failure", "error"))
+                           for case in cases)
+              print(f"- `{module}` — {passed}/{len(cases)} passed")
+              if not passed or passed != len(cases):
+                  raise SystemExit(f"Missing, skipped or failed device tests in {module}")
+          PY
+
+      - name: Upload Android test reports and logcat
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-35-device-tests
+          retention-days: 7
+          path: |
+            **/build/reports/androidTests/connected/
+            **/build/outputs/androidTest-results/connected/
 
   verify-ohos:
     name: Verify HarmonyOS Boundaries & KLIB (ohosArm64)

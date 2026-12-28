@@ -25,6 +25,9 @@ kotlin {
         }
 
         withHostTest {}
+        withDeviceTest {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
     wasmJs { browser() }
@@ -85,6 +88,11 @@ kotlin {
                 // 系统蓝牙探测在 API 36/37 上保留；音频聚焦交给 androidx.media。/ Keep the system Bluetooth probe on API 36/37; androidx.media owns the actual session.
                 implementation(libs.androidx.media3.session)
             }
+        }
+
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.kotlin.test.junit)
         }
 
         commonTest.dependencies {
