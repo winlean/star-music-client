@@ -9,10 +9,12 @@ import com.zxhhyj.sae.domain.model.playback.PlaybackErrorCode
 import com.zxhhyj.sae.platform.MusicPlayer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -68,6 +70,15 @@ class PlaybackRetryTest {
         resolver: suspend (MediaItemRef) -> ProviderResult<PlaybackSource>,
     ) = DefaultPlaybackEngine(player, resolver, scope, nowMillis = { now })
 
+    // errors 不重放事件。先在当前线程完成订阅，再让播放器发出错误。
+    private fun CoroutineScope.recordErrors(engine: DefaultPlaybackEngine): StateFlow<List<PlaybackError>> {
+        val recorded = MutableStateFlow(emptyList<PlaybackError>())
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            engine.errors.collect { error -> recorded.update { it + error } }
+        }
+        return recorded
+    }
+
     private fun error(code: PlaybackErrorCode, detail: String? = null) = PlaybackError(code, detail)
 
     @Test
@@ -95,12 +106,11 @@ class PlaybackRetryTest {
         val player = FakePlayer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var calls = 0
-        val errors = mutableListOf<PlaybackError>()
         val engine = engineWith(player, scope) {
             calls++
             ProviderResult.Success(PlaybackSource("https://api.test/stream?ticket=$calls", expiresAtEpochMs = now + 60_000))
         }
-        val errorCollector = scope.launch { engine.errors.collect { errors += it } }
+        val errors = scope.recordErrors(engine)
         try {
             engine.play(listOf(item()), 0)
             withTimeout(5_000) { player.preparations.first { it.isNotEmpty() } }
@@ -115,16 +125,15 @@ class PlaybackRetryTest {
             assertEquals(2, calls, "确认票据过期后只重试一次解析")
             assertEquals("https://api.test/stream?ticket=2", player.preparedSource.value?.uri)
             assertEquals(42_000, player.seeks.value.last().second, "重试后要回到原位置")
-            assertTrue(errors.isEmpty(), "重试成功时不应上报错误：$errors")
+            assertTrue(errors.value.isEmpty(), "重试成功时不应上报错误：${errors.value}")
 
             // 第二次确认过期不再重试，错误上抛给 UI。
             now += 120_000
             player.errorListener?.invoke(error(PlaybackErrorCode.TICKET_EXPIRED, "HTTP 403"))
-            withTimeout(5_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(10) }
-            assertEquals(1, errors.size)
+            withTimeout(5_000) { errors.first { it.isNotEmpty() } }
+            assertEquals(1, errors.value.size)
             assertEquals(2, calls, "第二次失败不能再次重试")
         } finally {
-            errorCollector.cancel()
             scope.cancel()
         }
     }
@@ -134,21 +143,19 @@ class PlaybackRetryTest {
         val player = FakePlayer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var calls = 0
-        val errors = mutableListOf<PlaybackError>()
         val engine = engineWith(player, scope) {
             calls++
             ProviderResult.Success(PlaybackSource("https://api.test/stream?ticket=$calls", expiresAtEpochMs = now + 60_000))
         }
-        val errorCollector = scope.launch { engine.errors.collect { errors += it } }
+        val errors = scope.recordErrors(engine)
         try {
             engine.play(listOf(item()), 0)
             withTimeout(5_000) { player.preparations.first { it.isNotEmpty() } }
             player.errorListener?.invoke(error(PlaybackErrorCode.TICKET_EXPIRED, "HTTP 403"))
-            withTimeout(5_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(5_000) { errors.first { it.isNotEmpty() } }
             assertEquals(1, calls, "未确认过期不能续票重试")
-            assertEquals(1, errors.size)
+            assertEquals(1, errors.value.size)
         } finally {
-            errorCollector.cancel()
             scope.cancel()
         }
     }
@@ -158,22 +165,20 @@ class PlaybackRetryTest {
         val player = FakePlayer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var calls = 0
-        val errors = mutableListOf<PlaybackError>()
         val engine = engineWith(player, scope) {
             calls++
             ProviderResult.Success(PlaybackSource("https://api.test/stream?ticket=$calls", expiresAtEpochMs = now + 60_000))
         }
-        val errorCollector = scope.launch { engine.errors.collect { errors += it } }
+        val errors = scope.recordErrors(engine)
         try {
             engine.play(listOf(item()), 0)
             withTimeout(5_000) { player.preparations.first { it.isNotEmpty() } }
             now += 120_000
             player.errorListener?.invoke(error(PlaybackErrorCode.DOWNLOAD_FAILED, "HTTP 500"))
-            withTimeout(5_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(5_000) { errors.first { it.isNotEmpty() } }
             assertEquals(1, calls, "普通下载失败不再盲目重试")
-            assertEquals(1, errors.size)
+            assertEquals(1, errors.value.size)
         } finally {
-            errorCollector.cancel()
             scope.cancel()
         }
     }
@@ -231,18 +236,17 @@ class PlaybackRetryTest {
         val player = FakePlayer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var calls = 0
-        val errors = mutableListOf<PlaybackError>()
         val engine = engineWith(player, scope) {
             calls++
             ProviderResult.Success(PlaybackSource("https://api.test/stream?ticket=$calls", expiresAtEpochMs = now + 60_000))
         }
-        val errorCollector = scope.launch { engine.errors.collect { errors += it } }
+        val errors = scope.recordErrors(engine)
         try {
             engine.play(listOf(item()), 0)
             withTimeout(5_000) { player.preparations.first { it.isNotEmpty() } }
 
             player.errorListener?.invoke(error(PlaybackErrorCode.DOWNLOAD_FAILED, "network lost"))
-            withTimeout(5_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(5_000) { errors.first { it.isNotEmpty() } }
 
             // 网络恢复后再次点击播放：必须重新解析并 prepare，而不是播放已释放的旧元素。
             engine.start()
@@ -250,7 +254,6 @@ class PlaybackRetryTest {
             assertEquals(2, calls)
             assertEquals("https://api.test/stream?ticket=2", player.preparedSource.value?.uri)
         } finally {
-            errorCollector.cancel()
             scope.cancel()
         }
     }
@@ -260,7 +263,6 @@ class PlaybackRetryTest {
         val player = FakePlayer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var calls = 0
-        val errors = mutableListOf<PlaybackError>()
         val engine = engineWith(player, scope) { ref ->
             calls++
             if (calls == 1) {
@@ -276,18 +278,17 @@ class PlaybackRetryTest {
                 )
             }
         }
-        val errorCollector = scope.launch { engine.errors.collect { errors += it } }
+        val errors = scope.recordErrors(engine)
         try {
             engine.play(listOf(item()), 0)
             withTimeout(5_000) { player.preparations.first { it.isNotEmpty() } }
             now += 120_000
             player.errorListener?.invoke(error(PlaybackErrorCode.TICKET_EXPIRED, "HTTP 403"))
-            withTimeout(5_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(5_000) { errors.first { it.isNotEmpty() } }
             assertEquals(2, calls)
             assertEquals(1, player.preparations.value.size, "切号后不得再用旧资源 prepare")
-            assertEquals(1, errors.size)
+            assertEquals(1, errors.value.size)
         } finally {
-            errorCollector.cancel()
             scope.cancel()
         }
     }
