@@ -1,137 +1,223 @@
 package com.zxhhyj.music
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSemanticsOwner
 import com.zxhhyj.music.app.AppInitializer
+import com.zxhhyj.music.app.StarMusicAppContent
 import com.zxhhyj.music.data.auth.StarMusicAuthRepository
 import com.zxhhyj.music.data.media.StarMusicCloudApi
 import com.zxhhyj.music.data.media.starMusicCloudSourceId
 import com.zxhhyj.music.domain.auth.AuthController
-import com.zxhhyj.music.domain.library.CloudTrackDownloader
 import com.zxhhyj.music.domain.library.DownloadedTrackRegistry
 import com.zxhhyj.music.domain.library.MediaLibraryController
-import com.zxhhyj.music.domain.library.TrackDownloadResult
-import com.zxhhyj.music.domain.model.song.storageKey
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.domain.settings.SettingsController
-import com.zxhhyj.music.platform.mediaHttpTransport
-import com.zxhhyj.music.ui.feature.NativeUploadSource
-import com.zxhhyj.music.ui.feature.executeNativeCloudUpload
+import com.zxhhyj.music.platform.OhosUploadFileHandle
+import com.zxhhyj.music.platform.OhosUploadPickResult
+import com.zxhhyj.music.resources.Res
+import com.zxhhyj.music.resources.account
+import com.zxhhyj.music.resources.close
+import com.zxhhyj.music.resources.download_to_device
+import com.zxhhyj.music.resources.library_empty_title
+import com.zxhhyj.music.resources.next_track
+import com.zxhhyj.music.resources.pause
+import com.zxhhyj.music.ui.feature.cloudUploadInProgress
 import com.zxhhyj.sae.domain.model.media.ProviderResult
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
+import org.jetbrains.compose.resources.getString
 
-// Compiled only into the disposable OpenHarmony test package.
 private const val ORIGIN = "http://127.0.0.1:18081"
+private const val FILES = "/data/storage/el2/base/files"
 private val songs get() = MediaLibraryController.currentCatalog.songs
+private val fixtures = listOf("CloudAlpha", "CloudBeta")
+private var picks = 0
 
-fun startCloudFlow() {
-    MainScope().launch {
-        val report = Path("/data/storage/el2/base/files/cloud-flow.txt")
-        SystemFileSystem.createDirectories(Path("/data/storage/el2/base/files"))
-        SystemFileSystem.sink(report).buffered().use { sink ->
-            fun record(line: String) {
-                sink.write((line + "\n").encodeToByteArray())
-                sink.flush()
-            }
-            try {
-                record("starting")
-                withTimeout(480_000L) { runCloudFlow(::record) }
-                record("passed")
-            } catch (failure: Throwable) {
-                record("failed " + failure.stackTraceToString().take(2000))
-            }
-        }
-    }
-}
-
-private suspend fun login(email: String): String {
-    check(SettingsController.MusicServerUrl == ORIGIN)
-    check(AuthController.login(email, "MusicUiTest!2026")) { "Login failed: ${AuthController.error}" }
-    check(StarMusicAuthRepository.sessionServerUrl == ORIGIN)
-    check(AuthController.user?.email == email)
-    MediaLibraryController.syncStarMusicCloud()
-    return checkNotNull(AuthController.user?.sub)
-}
-
-private suspend fun awaitState(condition: () -> Boolean) {
-    withTimeout(60_000L) {
-        while (!condition()) delay(100)
-    }
-}
-
-private suspend fun runCloudFlow(record: (String) -> Unit) {
-    AppInitializer.awaitPlaybackReady()
-    check(AuthController.user == null && songs.isEmpty())
-    SettingsController.MusicServerUrl = ORIGIN
-    SettingsController.AgreePrivacyPolicy = true
-    record("ready")
-    val owner = login("a@example.test")
-    val source = starMusicCloudSourceId(owner, ORIGIN)
-    record("login-a")
-
-    // Supply the bytes normally returned by the system picker. Use the app's HTTP and SDK upload path.
-    val bytes = cloudAudioFixture()
-    val file = object : NativeUploadSource {
-        override val fileName = "CloudAlpha.flac"
+// Only the result of the native picker is substituted. The upload button, file
+// adapter, network transport, quota refresh and automatic library sync are real.
+internal fun pickCloudFixture(): OhosUploadPickResult {
+    val title = fixtures[picks++]
+    val bytes = cloudAudioFixture(title)
+    return OhosUploadPickResult.Selected(object : OhosUploadFileHandle {
+        override val fileName = "$title.flac"
         override val sizeBytes = bytes.size.toLong()
         private var position = 0
         override suspend fun read(buffer: ByteArray): Int {
+            if (position == bytes.size) return -1
             val count = minOf(buffer.size, bytes.size - position)
             bytes.copyInto(buffer, 0, position, position + count)
             position += count
             return count
         }
         override fun close() = Unit
-    }
-    val track = StarMusicCloudApi.upload(ORIGIN, StarMusicAuthRepository.sessionGeneration, file.sizeBytes) { url, auth ->
-        executeNativeCloudUpload(file, url, ORIGIN, auth, "audio/flac")
-    }
-    record("uploaded")
-    MediaLibraryController.syncStarMusicCloud()
-    awaitState { songs.size == 1 }
-    val song = songs.single()
-    check(song.sourceId == source && song.songName == "CloudAlpha" && song.data == track.id)
-    record("synced")
-    PlayerManager.play(listOf(song), 0)
-    awaitState { PlayerManager.currentSong.value?.data == song.data && !PlayerManager.pause.value &&
-        PlayerManager.progress.value >= 200 }
-    PlayerManager.pause()
-    awaitState { PlayerManager.pause.value }
-    record("played-and-paused")
+    })
+}
 
-    val saved = CloudTrackDownloader(mediaHttpTransport).download(
-        song.data, source, song.songName, song.mimeType, song.size,
-    )
-    check(saved is TrackDownloadResult.Saved) { "Download failed: $saved" }
-    val downloaded = SystemFileSystem.source(Path(saved.location)).buffered().use { it.readByteArray() }
-    check(downloaded.contentEquals(bytes))
-    DownloadedTrackRegistry.record(
-        cacheKey = song.storageKey(), location = saved.location, size = song.size, songName = song.songName,
-        sourceId = source, itemKey = song.data, ownerUserId = owner, serverUrl = ORIGIN, mimeType = song.mimeType,
-    )
+// Compiled only in the disposable Actions test checkout.
+@Composable
+internal fun OniroTestContent() {
+    val owner = LocalSemanticsOwner.current
+    var ready by remember { mutableStateOf(false) }
+    if (ready) StarMusicAppContent()
+    LaunchedEffect(Unit) {
+        SystemFileSystem.createDirectories(Path(FILES))
+        SystemFileSystem.sink(Path("$FILES/cloud-flow.txt")).buffered().use { sink ->
+            fun record(line: String) {
+                sink.write((line + "\n").encodeToByteArray())
+                sink.flush()
+            }
+            val controls = owner?.let { ComposeControls(it) }
+            try {
+                record("starting")
+                withTimeout(900_000L) {
+                    AppInitializer.awaitPlaybackReady()
+                    check(AuthController.user == null && songs.isEmpty())
+                    SettingsController.MusicServerUrl = ORIGIN
+                    SettingsController.AgreePrivacyPolicy = true
+                    ready = true
+                    checkNotNull(controls) { "Missing Compose semantics owner" }.runCloudFlow(::record)
+                }
+                record("passed")
+            } catch (failure: Throwable) {
+                record("failed " + failure.stackTraceToString().take(2000))
+                if (controls != null) record(controls.describe())
+            }
+        }
+    }
+}
+
+private suspend fun ComposeControls.openAccount() {
+    clickTag("nav-settings")
+    waitSelected("nav-settings")
+    clickText(getString(Res.string.account))
+    waitTag("account-list")
+}
+
+private suspend fun ComposeControls.showLibrary() {
+    clickDescription("Back")
+    waitGone("account-list")
+    clickTag("nav-library")
+    waitSelected("nav-library")
+}
+
+private suspend fun ComposeControls.login(email: String): String {
+    check(SettingsController.MusicServerUrl == ORIGIN)
+    fillLogin(email, "MusicUiTest!2026")
+    clickTag("account-login")
+    waitTag("account-logout")
+    check(StarMusicAuthRepository.sessionServerUrl == ORIGIN)
+    check(AuthController.user?.email == email)
+    return checkNotNull(AuthController.user?.sub)
+}
+
+private suspend fun ComposeControls.logout() {
+    clickTag("account-logout")
+    waitTag("account-login")
+    check(AuthController.user == null)
+}
+
+private suspend fun ComposeControls.waitPlaying(name: String) {
+    await("playback progress for $name") {
+        PlayerManager.currentSong.value?.songName == name && !PlayerManager.pause.value &&
+            PlayerManager.progress.value >= 200
+    }
+}
+
+private suspend fun ComposeControls.runCloudFlow(record: (String) -> Unit) {
+    // Keep the page on screen until HDC captures it. Screenshots never drive a click.
+    suspend fun capture(page: String) {
+        delay(800)
+        record("screen-$page")
+        await("capture $page") { SystemFileSystem.exists(Path("$FILES/$page.ack")) }
+    }
+
+    val empty = getString(Res.string.library_empty_title)
+    waitSelected("nav-library")
+    waitText(empty)
+    capture("library")
+    clickTag("nav-settings")
+    waitSelected("nav-settings")
+    waitText(getString(Res.string.account))
+    capture("more")
+    clickText(getString(Res.string.account))
+    waitTag("account-list")
+    val owner = login("a@example.test")
+    val source = starMusicCloudSourceId(owner, ORIGIN)
+    record("login-a")
+
+    for ((index, name) in fixtures.withIndex()) {
+        scrollToUpload()
+        clickTag("cloud-upload")
+        await("upload $name and sync") { !cloudUploadInProgress && songs.any { it.songName == name } }
+        check(picks == index + 1)
+        record("uploaded-$name")
+    }
+    val names = songs.map { it.songName }
+    check(names.sorted() == fixtures && songs.all { it.sourceId == source })
+    val ids = songs.map { it.data }.toSet()
+    check(ids.size == 2)
+    showLibrary()
+    for (name in names) waitText(name)
+    capture("return")
+    clickText(names.first())
+    waitPlaying(names.first())
+    record("playing")
+    clickDescription(getString(Res.string.next_track))
+    waitPlaying(names.last())
+    record("next-track")
+    clickDescription(getString(Res.string.pause))
+    await("paused") { PlayerManager.pause.value }
+    waitText(names.last())
+    record("paused")
+
+    clickSongMenu(names.first())
+    waitTag("song-menu-list")
+    clickText(getString(Res.string.download_to_device))
+    await("download") { DownloadedTrackRegistry.visibleTo(source).size == 1 }
+    val download = DownloadedTrackRegistry.visibleTo(source).single()
+    check(download.ownerUserId == owner && download.songName == names.first())
+    val saved = SystemFileSystem.source(Path(download.location)).buffered().use { it.readByteArray() }
+    check(saved.contentEquals(cloudAudioFixture(download.songName)))
     record("download-verified")
+    clickDescription(getString(Res.string.close))
+    waitGone("song-menu-list")
 
-    AuthController.logout()
+    openAccount()
+    logout()
     val other = login("b@example.test")
     check(other != owner)
-    awaitState { songs.isEmpty() && PlayerManager.currentSong.value == null && PlayerManager.currentQueue.value.isEmpty() }
+    showLibrary()
+    waitText(empty)
+    check(songs.isEmpty() && PlayerManager.currentSong.value == null && PlayerManager.currentQueue.value.isEmpty())
     check(DownloadedTrackRegistry.visibleTo(starMusicCloudSourceId(other, ORIGIN)).isEmpty())
     check(StarMusicCloudApi.tracks().tracks.isEmpty())
     record("isolated-b")
-    AuthController.logout()
+    openAccount()
+    logout()
     check(login("a@example.test") == owner)
-    awaitState { songs.singleOrNull()?.data == song.data }
-    check(DownloadedTrackRegistry.visibleTo(source).single().location == saved.location)
+    showLibrary()
+    for (name in names) waitText(name)
+    check(songs.size == 2 && songs.map { it.data }.toSet() == ids)
+    check(DownloadedTrackRegistry.visibleTo(source).single() == download)
     record("restored-a")
-    check(MediaLibraryController.deleteFromSource(songs.single()) is ProviderResult.Success)
+
+    // Cleanup and verify the remote library independently of the displayed list.
+    for (song in songs.toList()) {
+        check(MediaLibraryController.deleteFromSource(song) is ProviderResult.Success)
+    }
     MediaLibraryController.syncStarMusicCloud()
-    awaitState { songs.isEmpty() }
-    check(StarMusicCloudApi.tracks().tracks.isEmpty())
-    AuthController.logout()
+    waitText(empty)
+    check(songs.isEmpty() && StarMusicCloudApi.tracks().tracks.isEmpty())
+    openAccount()
+    logout()
     record("deleted-and-logged-out")
 }

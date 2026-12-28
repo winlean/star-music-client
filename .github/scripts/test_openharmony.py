@@ -1,5 +1,8 @@
-"""Device process and rendered navigation checks for Eclipse Oniro."""
+"""Device process and Compose UI report checks for Eclipse Oniro."""
+import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import openharmony
@@ -21,22 +24,28 @@ class ProcessCheckTest(unittest.TestCase):
                 self.check_samples(*samples)
 
 
-class TabSelectionTest(unittest.TestCase):
-    SCREEN = ("level\tleft\ttop\twidth\theight\ttext\n"
-              "1\t0\t0\t720\t1280\t\n"
-              "5\t10\t12\t70\t20\tLibrary\n"
-              "5\t30\t490\t80\t20\tAccount\n")
+class ComposeReportTest(unittest.TestCase):
+    def run_flow(self, reports):
+        with TemporaryDirectory() as tmp, patch.object(openharmony, "OUT", Path(tmp)), \
+                patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary.md")), \
+                patch.object(openharmony, "require_original_process"), patch("time.sleep"), \
+                patch.object(openharmony, "screenshot") as capture, \
+                patch.object(openharmony, "shell", side_effect=reports):
+            openharmony.check_flow("3184")
+            return [call.args[0] for call in capture.call_args_list]
 
-    def test_uses_bottom_label_bounds_at_a_different_resolution(self):
-        words, point = openharmony.read_screen(self.SCREEN + "5\t155\t1200\t50\t20\tLibrary\n", "library")
-        self.assertEqual(point, (180, 1210))
-        self.assertIn("account", words)
+    def test_captures_each_screen_once_and_requires_all_ui_steps(self):
+        steps = openharmony.STEPS
+        library = "\n".join(steps[:2])
+        reports = ["", library, "OK", library, "\n".join(steps[:3]), "OK",
+                   "\n".join(steps[:7]), "OK", "\n".join(steps)]
+        self.assertEqual(self.run_flow(reports), ["library", "more", "return"])
 
-    def test_rejects_header_missing_and_duplicate_tabs(self):
-        duplicate = "5\t180\t1210\t70\t20\tLibrary\n" * 2
-        for screen in (self.SCREEN, self.SCREEN + duplicate):
-            self.assertIsNone(openharmony.read_screen(screen, "library")[1])
-        self.assertIsNone(openharmony.read_screen(self.SCREEN, "more")[1])
+    def test_rejects_failed_skipped_restarted_and_unknown_steps(self):
+        for reports in (["starting\nfailed missing node"], ["starting\npassed"], ["starting", ""],
+                        ["starting\nscreen-unknown"], ["starting\nscreen-library", "permission denied"]):
+            with self.subTest(reports=reports), self.assertRaises(RuntimeError):
+                self.run_flow(reports)
 
 
 if __name__ == "__main__":

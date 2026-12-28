@@ -63,15 +63,15 @@ CI 从 HAP 中读取入口、ArkTS 字节码、资源及原生库，核对 ARM64
 
 ### Eclipse Oniro ARM64 自动化测试
 
-推送到 `main`、向 `main` 提交 PR 或手动运行 [Eclipse Oniro ARM64](.github/workflows/openharmony.yml) 时，GitHub 托管的 Ubuntu 运行器用 QEMU TCG 启动 [Eclipse Oniro 7.0.7 的 ARM64 手机镜像](https://github.com/eclipse-oniro4openharmony/device_board_oniro/releases/tag/v7.0.7)（基于 OpenHarmony 7）。工作流固定镜像版本和 SHA-256，无需 KVM、Mac、签名密钥或外部设备。
+推送到 `main` 或 `ci/openharmony`、向 `main` 提交 PR 或手动运行 [Eclipse Oniro ARM64](.github/workflows/openharmony.yml) 时，GitHub 托管的 Ubuntu 运行器用 QEMU TCG 启动 [Eclipse Oniro 7.0.7 的 ARM64 手机镜像](https://github.com/eclipse-oniro4openharmony/device_board_oniro/releases/tag/v7.0.7)（基于 OpenHarmony 7）。工作流固定镜像版本和 SHA-256，无需 KVM、Mac、签名密钥或外部设备。
 
 1. 构建任务在独立工作目录中加入[测试入口和流程](.github/openharmony/)，保留应用的 ArkTS 页面、Compose、原生库和播放器。Oniro 镜像支持直接安装未签名的测试 HAP。请勿分发 `openharmony-cloud-test-hap`。
 2. 设备任务创建独立 PostgreSQL 16 和 Ktor 测试服务，通过 HDC 反向转发连接运行器的本地端口。应用启动后检查页面加载、媒体、系统及内购桥接注册。
-3. 测试代码调用客户端业务接口，以仓库中的静音 FLAC 代替文件选择结果。验证 A 账号登录、上传、同步、播放进度和暂停、下载文件内容，随后验证切到 B 时数据隔离、切回 A 后恢复以及云端删除。
-4. 在 540 × 960 英文手机界面上，Tesseract 从截图底部识别唯一的 More 或 Library 标签，UiTest 点击文字中心，从曲库进入“更多”并返回。每一步都要求页面内容区出现至少两个预期控件文字。
-5. 在 Actions 的 `openharmony-cloud` 产物中查看设备截图、OCR 识别框、启动日志和 `cloud-flow.txt`。UiTest 可导出时也会保存控件树。启动或业务失败时会尝试保存系统日志和故障截图。
+3. [Compose 控件测试](.github/openharmony/ComposeControls.kt) 通过 `LocalSemanticsOwner` 读取合并后的语义树，复用 Android 的 `testTag`、文字和无障碍描述。使用 `SetText`、`ScrollToIndex` 和 `OnClick` 操作控件。找不到唯一可见且启用的目标时测试失败。截图仅供复查，不使用坐标或 OCR 定位。
+4. 从曲库进入“更多”和账号页，登录 A，通过上传按钮选择两首静音 FLAC，返回曲库后点歌、切歌、暂停并从指定歌曲菜单下载。核对下载字节，验证 B 的空曲库、播放队列和下载隔离，再切回 A 核对两首歌和下载记录。清理时通过客户端业务接口删除云端歌曲，检查列表清空并点击退出。
+5. 在 Actions 的 `openharmony-cloud` 产物中查看曲库、“更多”、返回曲库的截图、启动日志和按顺序核对的 `cloud-flow.txt`。启动或业务失败时会尝试保存系统日志和故障截图。
 
-这项测试独立于常规 HarmonyOS 构建和发布检查。它不验证系统文件选择器、华为支付、实际听感或商业版 HarmonyOS 真机行为。
+这项测试独立于常规 HarmonyOS 构建和发布检查。测试包预设隐私同意和本地服务地址，替换系统文件选择结果。语义动作不验证触摸命中区域、系统软键盘、华为支付、实际听感或商业版 HarmonyOS 真机行为。
 
 ## 许可证
 

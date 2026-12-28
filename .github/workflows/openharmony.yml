@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify process tracking and tab selection
+      - name: Verify process tracking and UI report checks
         run: python3 .github/scripts/test_openharmony.py
 
       - name: Set up JDK 25
@@ -96,10 +96,10 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install QEMU and English OCR
+      - name: Install QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils ipxe-qemu libatomic1 tesseract-ocr tesseract-ocr-eng
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils ipxe-qemu libatomic1
           qemu-system-aarch64 --version
       - name: Install HDC
         uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad

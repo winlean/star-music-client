@@ -1,5 +1,4 @@
 """Run Star Music on a fresh Eclipse Oniro ARM64 phone in a GitHub-hosted job."""
-import csv
 import os
 import re
 import signal
@@ -11,9 +10,11 @@ OUT = Path("build/openharmony")
 TARGET = "127.0.0.1:15551"
 BUNDLE = "com.zxhhyj.music"
 HAP = Path("build/harmony/entry-default-unsigned.hap").resolve()
+FILES = f"/data/app/el2/100/base/{BUNDLE}/files"
 STEPS = (
-    "starting", "ready", "login-a", "uploaded", "synced", "played-and-paused",
-    "download-verified", "isolated-b", "restored-a", "deleted-and-logged-out", "passed",
+    "starting", "screen-library", "screen-more", "login-a", "uploaded-CloudAlpha", "uploaded-CloudBeta",
+    "screen-return", "playing", "next-track", "paused", "download-verified", "isolated-b", "restored-a",
+    "deleted-and-logged-out", "passed",
 )
 BRIDGES = (
     "Succeeded in loading the content.", "local media bridge registered",
@@ -96,66 +97,6 @@ def screenshot(name):
     return path
 
 
-def read_screen(tsv, tab):
-    # Compose can present as a single surface to ArkUI. Locate the rendered
-    # label in the bottom bar, never the same word in a heading or list row.
-    rows = csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE)
-    page = next(rows)
-    width, height = int(page["width"]), int(page["height"])
-    words, matches = set(), []
-    for row in rows:
-        word = row["text"].lower().strip(" .,:;!?")
-        if not word:
-            continue
-        x = int(row["left"]) + int(row["width"]) // 2
-        y = int(row["top"]) + int(row["height"]) // 2
-        if y < height * 0.88:
-            words.add(word)
-        elif word == tab and 0 < x < width and y < height:
-            matches.append((x, y))
-    return words, matches[0] if len(matches) == 1 else None
-
-
-def save_layout(page):
-    # Diagnostic only: some Compose versions expose no individual controls.
-    try:
-        result = shell("uitest dumpLayout", timeout=90)
-        path = re.search(r"saved to:\s*(/data/[\w./-]+\.json)", result, re.I)
-        if path:
-            print(device("file", "recv", path[1], str((OUT / f"{page}.json").resolve())))
-        else:
-            print(f"No UiTest layout: {result}")
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
-        print(f"UiTest layout unavailable: {error}")
-
-
-def check_navigation(pid):
-    library = {"albums", "artists", "playlists", "songs"}
-    more = {"account", "downloads", "playback", "personalization", "audio", "miscellaneous", "about"}
-    for page, labels, next_tab in [("library", library, "more"), ("more", more, "library"), ("return", library, None)]:
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            time.sleep(4)
-            path = screenshot(page)
-            tsv = subprocess.check_output(
-                ["tesseract", str(path), "stdout", "-l", "eng", "--psm", "11", "tsv"], text=True, timeout=20,
-            )
-            (OUT / f"{page}.tsv").write_text(tsv)
-            require_original_process(pid)
-            words, point = read_screen(tsv, next_tab)
-            found = labels & words
-            if len(found) >= 2 and (not next_tab or point):
-                print(f"{page}: {sorted(found)}")
-                save_layout(page)
-                require_original_process(pid)
-                if point:
-                    print(f"Click {next_tab} at OCR label center {point}")
-                    print(shell(f"uitest uiInput click {point[0]} {point[1]}", timeout=90))
-                break
-        else:
-            raise RuntimeError(f"Could not verify {page} or locate a unique tab {next_tab}")
-
-
 def launch():
     forward = device("rport", "tcp:18081", "tcp:18081")
     if "OK" not in forward:
@@ -202,27 +143,33 @@ def launch():
 
 
 def check_flow(pid):
-    deadline = time.monotonic() + 600
-    previous = ""
+    deadline = time.monotonic() + 1050
+    observed = ()
     while time.monotonic() < deadline:
-        report = shell(f"cat /data/app/el2/100/base/{BUNDLE}/files/cloud-flow.txt")
-        if report != previous:
+        report = shell(f"if test -f {FILES}/cloud-flow.txt; then cat {FILES}/cloud-flow.txt; fi")
+        require_original_process(pid)
+        steps = tuple(report.splitlines())
+        if steps != observed:
             (OUT / "cloud-flow.txt").write_text(report)
             print(report)
-            previous = report
-        require_original_process(pid)
-        if tuple(report.splitlines()) == STEPS:
-            check_navigation(pid)
+            if steps[:len(observed)] != observed or steps != STEPS[:len(steps)]:
+                raise RuntimeError("Failed or out-of-order Compose UI test")
+            for step in steps[len(observed):]:
+                if step.startswith("screen-"):
+                    page = step.removeprefix("screen-")
+                    screenshot(page)
+                    require_original_process(pid)
+                    if shell(f"touch {FILES}/{page}.ack && echo OK") != "OK":
+                        raise RuntimeError(f"Could not acknowledge {page} screenshot")
+            observed = steps
+        if observed == STEPS:
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                print("### Eclipse Oniro ARM64 · Star Music", file=summary)
+                print("### Eclipse Oniro ARM64 · Star Music Compose UI", file=summary)
                 for step in STEPS:
                     print(f"- {step}", file=summary)
-                print("- UiTest · Library → More → Library", file=summary)
             return
-        if "failed " in report:
-            raise RuntimeError("Cloud test failed")
-        time.sleep(5)
-    raise RuntimeError("Incomplete cloud flow")
+        time.sleep(3)
+    raise RuntimeError("Incomplete Compose UI test")
 
 
 def diagnostics():
