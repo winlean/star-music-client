@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -387,6 +388,9 @@ private fun MainScreenContent() {
                 }
             },
         ) {
+        // Web 弹窗与主界面共用语义树，弹窗打开时只暴露弹窗内的控件。
+        val modal = PlatformInfo.platformName == "web" && dialogs.isNotEmpty()
+        Box(if (modal) Modifier.clearAndSetSemantics { } else Modifier) {
         SlidingPanel(
             modifier = Modifier
                 .fillMaxSize()
@@ -467,9 +471,9 @@ private fun MainScreenContent() {
         }
 
         PageSheetHost(pageSheets)
-        MainDialogHost(dialogs, navigator)
-
         MainSheetHost(sheets, navigator, sheetPlayerMenuActions)
+        }
+        MainDialogHost(dialogs, navigator)
         }
         }
     }

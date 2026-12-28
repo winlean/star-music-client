@@ -87,6 +87,9 @@ export async function cloudUi(page, info) {
   async function start(email) {
     await page.goto(origin);
     const consent = button(/I have read and agree/);
+    await expect(consent).toBeVisible();
+    await expect(page.getByText(/please read our Privacy policy/)).toBeVisible();
+    await expect(page.getByText(/following permissions|Read device storage|Show notifications/)).toHaveCount(0);
     await tap(consent);
     await expect(consent).toHaveCount(0);
     await account();

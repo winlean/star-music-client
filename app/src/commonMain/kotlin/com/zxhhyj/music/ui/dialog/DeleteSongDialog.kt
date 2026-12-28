@@ -34,7 +34,6 @@ import com.zxhhyj.music.resources.delete_song_remote_hint
 import com.zxhhyj.music.resources.delete_song_working
 import com.zxhhyj.music.resources.permanent_delete
 import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.basic.YesNoDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -110,7 +109,7 @@ fun DeleteSongDialog(
         }
     }
 
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = ::dismissOwnEntry,
         properties = DialogProperties(
             dismissOnBackPress = !deleting,

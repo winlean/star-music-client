@@ -20,7 +20,6 @@ import com.zxhhyj.music.domain.model.playlist.PlayListBean
 import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.ui.basic.AppTextField
-import com.zxhhyj.ui.basic.YesNoDialog
 import org.jetbrains.compose.resources.stringResource
 import com.zxhhyj.music.resources.cancel
 import com.zxhhyj.music.resources.edit_playlist_title
@@ -38,7 +37,7 @@ fun EditPlayListTitleDialog(
     var titleValue by rememberComponentState("title") {
         TextFieldValue(playListBean.name, TextRange(playListBean.name.length))
     }
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = { actions.dismissAllDialogs() },
         title = stringResource(Res.string.edit_playlist_title),
         positive = {

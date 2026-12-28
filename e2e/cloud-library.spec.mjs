@@ -71,11 +71,21 @@ test('Web and Android synchronize the same private cloud library', async ({ page
   await test.step('Delete Beta from the server and check the remaining cloud track', async () => {
     await tap(song('CloudBeta').locator('#song-menu'));
     await tap(button('Delete'));
+    await expect(button('Albums')).toHaveCount(0);
+    await tap(button('Cancel'));
+    await expect(button('Delete from server')).toHaveCount(0);
+    await tap(button('Delete'));
     const [deleted] = await Promise.all([
       response('DELETE', '/api/v1/tracks/' + beta.id),
       tap(button('Delete from server')),
     ]);
     expect(deleted.status()).toBe(204);
+    await expect(button('Delete from server')).toHaveCount(0);
+    await expect(song('CloudBeta')).toHaveCount(0);
+    await expect(song('CloudAlpha')).toBeVisible();
+    await expect(button('Albums')).toBeVisible();
+    await capture('Web immediately after deletion');
+    await account();
     // Reopen the app and re-sync the persisted session to check deletion beyond the local index.
     await page.reload();
     await expect(button('Albums')).toBeVisible();

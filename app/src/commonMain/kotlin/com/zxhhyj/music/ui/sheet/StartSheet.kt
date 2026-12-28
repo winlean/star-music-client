@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zxhhyj.music.ui.content.PrivacyPolicyURL
+import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.platform.openUrl
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.ui.theme.StarTheme
@@ -104,22 +105,24 @@ fun StartSheet() {
                 }
             }
         }
-        item { ItemSpacer() }
-        item {
-            ItemSubTitle {
-                Text(text = stringResource(Res.string.request_permission))
-            }
-        }
-        item {
-            RoundColumn {
-                Item(text = { Text(text = stringResource(Res.string.read_internal_storage_permission)) },
-                    subText = { Text(text = stringResource(Res.string.read_internal_storage_permission_info)) }) {
-
+        if (PlatformInfo.platformName != "web") {
+            item { ItemSpacer() }
+            item {
+                ItemSubTitle {
+                    Text(text = stringResource(Res.string.request_permission))
                 }
-                ItemDivider()
-                Item(text = { Text(text = stringResource(Res.string.post_notifications_permission)) },
-                    subText = { Text(text = stringResource(Res.string.post_notifications_permission_info)) }) {
+            }
+            item {
+                RoundColumn {
+                    Item(text = { Text(text = stringResource(Res.string.read_internal_storage_permission)) },
+                        subText = { Text(text = stringResource(Res.string.read_internal_storage_permission_info)) }) {
 
+                    }
+                    ItemDivider()
+                    Item(text = { Text(text = stringResource(Res.string.post_notifications_permission)) },
+                        subText = { Text(text = stringResource(Res.string.post_notifications_permission_info)) }) {
+
+                    }
                 }
             }
         }

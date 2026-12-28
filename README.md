@@ -17,9 +17,9 @@ Android、Web 和 HarmonyOS 客户端。
 
 推送到 `main`、向 `main` 提交 PR 或手动运行 [CI](.github/workflows/ci.yml) 时，`Android 15 and Web cloud sync` 在同一台 GitHub Ubuntu 运行器上启动 Chromium、Android 15 模拟器（API 35、x86_64）、Ktor 测试服务和独立的 PostgreSQL 16。每次使用空库和五个临时账号，邮件和对象存储使用内存实现。
 
-1. Playwright 在浏览器中登录 A，检查免费套餐，通过文件选择器上传静音 FLAC `CloudWeb`。
+1. Playwright 检查浏览器首屏保留隐私政策且不展示设备存储和通知权限，再登录 A，检查免费套餐，通过文件选择器上传静音 FLAC `CloudWeb`。
 2. Android 登录 A，验证 `CloudWeb` 出现在曲库并从服务端删除。随后上传 `CloudAlpha` 和 `CloudBeta`，播放、切歌、暂停并逐字节核对下载文件。清空播放队列，阻断模拟器到测试服务的请求，确认离线播放使用下载文件。恢复连接后切换到 B 检查隔离，切回 A 检查恢复。
-3. 原来的浏览器会话点击同步，对照 API 和界面检查曲库只剩 Android 上传的两首歌。验证浏览器收到 HTTP 206、播放进度前进且可以暂停，再从服务端删除 `CloudBeta`，刷新页面后验证登录状态，重新同步并切换到 B 检查隔离。
+3. 原来的浏览器会话点击同步，对照 API 和界面检查曲库只剩 Android 上传的两首歌。验证浏览器收到 HTTP 206、播放进度前进且可以暂停，先取消再确认删除 `CloudBeta`，验证读屏能立即返回曲库并进入账号页。刷新页面后验证登录状态，重新同步并切换到 B 检查隔离。
 
 ### 故障恢复
 
@@ -31,7 +31,9 @@ Android、Web 和 HarmonyOS 客户端。
 
 测试使用 Compose 的可访问性信息定位 Web 控件，由 Chromium 向画布发送点击和键盘事件。Android 测试预设同意隐私政策和通知授权，用 ActivityResult 返回固定文件。系统文件选择器、音质和真实云存储需单独验收。原有设备用例仍覆盖 SQLite 曲库、歌单、媒体索引、语言资源、导航、主题和本地播放。
 
-`-PwebUiTest=true` 只为联调构建启用 `http://127.0.0.1:18081`。Playwright 从本地分发目录加载页面，只放行该地址的 API 请求。常规 Web 构建在另一个任务中使用默认服务地址。协议或测试服务变动时应同步更新 CI 中 `Checkout the matching test server` 的 `ref`。
+`-PwebUiTest=true` 只为联调构建启用 `http://127.0.0.1:18081`。Playwright 从本地分发目录加载页面，只放行该地址的 API 请求。常规 Web 构建在另一个任务中使用默认服务地址。协议或测试服务变动时应同步更新 [CI](.github/workflows/ci.yml) 中的 `server_ref`。
+
+[客户端发布](.github/workflows/release.yml) 会针对当前提交重新运行完整 CI，通过后才能打包和发布。[跨端联调](.github/workflows/cloud-sync.yml) 也供服务端 CI 调用，返回实际验证过的客户端提交号，供服务端打包同一版本的 Web 播放器。
 
 在 Actions 运行页下载 `web-android-cloud-sync` 查看 Playwright 报告和截图，下载 `android-35-device-tests` 查看设备用例报告和 logcat。两份报告保留 7 天。缺失、失败或跳过用例会导致检查失败。
 

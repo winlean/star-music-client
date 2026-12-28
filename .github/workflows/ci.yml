@@ -7,10 +7,11 @@ on:
   pull_request:
     branches:
       - main
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: star-music-client-ci-${{ github.ref }}
+  group: star-music-client-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -58,172 +59,12 @@ jobs:
           test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
 
   build-android:
-    name: Android 15 and Web cloud sync
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    uses: ./.github/workflows/cloud-sync.yml
     permissions:
       contents: read
-    env:
-      GRADLE_MAX_WORKERS: '2'
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: starmusic_ui_test
-          POSTGRES_USER: starmusic
-          POSTGRES_PASSWORD: ci-only
-        ports:
-          - 5432
-        options: >-
-          --health-cmd "pg_isready -U starmusic -d starmusic_ui_test"
-          --health-interval 5s --health-timeout 5s --health-retries 12
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Checkout the matching test server
-        uses: actions/checkout@v4
-        with:
-          repository: winlean/star-music-server
-          ref: 32529673d4c423545e2b3315330d47048101e54d
-          path: .ci/server
-          persist-credentials: false
-
-      - name: Install build prerequisites
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ make zlib1g-dev libcurl4-openssl-dev libssl-dev pkg-config zstd libatomic1
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      # verify-and-web saves the common SDK cache without emulator images.
-      - name: Restore Android SDK & NDK
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches/star-music-client
-          key: client-android-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-
-      - name: Install Android SDK, NDK and CMake
-        run: bash .github/scripts/setup-android-sdk.sh
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Set up Node for Playwright
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-
-      - name: Install Playwright and Chromium
-        working-directory: e2e
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
-
-      - name: Build Web client for the loopback API
-        run: |
-          ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
-            -PwebUiTest=true :app-wasm:wasmJsBrowserDistribution
-          test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
-
-      - name: Start isolated cloud API and media node
-        working-directory: .ci/server
-        env:
-          STAR_TEST_DATABASE_URL: postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/starmusic_ui_test
-          STAR_TEST_DATABASE_USER: starmusic
-          STAR_TEST_DATABASE_PASSWORD: ci-only
-        run: |
-          docker exec -i "${{ job.services.postgres.id }}" \
-            psql -X -v ON_ERROR_STOP=1 -U starmusic -d starmusic_ui_test < docs/db/schema.sql
-          ./gradlew --no-daemon --console=plain --max-workers=2 :server-native:runAndroidUiTestServer \
-            > "$RUNNER_TEMP/ui-server.log" 2>&1 &
-          server_pid=$!
-          for _ in {1..180}; do
-            if curl -fsS --max-time 3 http://127.0.0.1:18081/api/health 2>/dev/null; then
-              exit 0
-            fi
-            kill -0 "$server_pid" || break
-            sleep 3
-          done
-          tail -100 "$RUNNER_TEMP/ui-server.log"
-          exit 1
-
-      - name: Enable KVM for the runner
-        run: sudo chown "$(id -u)" /dev/kvm
-
-      - name: Run Playwright and Android device tests on the same library
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 35
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on
-          script: npm --prefix e2e test
-
-      - name: Check APK and device test results
-        run: |
-          test -s app-android/build/outputs/apk/debug/app-android-debug.apk
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          from pathlib import Path
-          from xml.etree import ElementTree
-
-          web = ElementTree.parse("e2e/test-results/web.xml").findall(".//testcase")
-          expected = {
-              "Killing Chromium during upload releases the reservation",
-              "Competing browser uploads cannot exceed the last MiB of quota",
-              "Interrupted upload, failed sync and interrupted streaming recover",
-              "Web and Android synchronize the same private cloud library",
-          }
-          passed = {case.get("name") for case in web if
-                    not any(case.find(tag) is not None for tag in ("skipped", "failure", "error"))}
-          if not expected.issubset(passed) or len(passed) != len(web):
-              raise SystemExit(f"Missing or failed Playwright tests: {expected - passed}")
-          print("### Chromium ↔ Android 15")
-          for name in sorted(passed):
-              print(f"- Playwright — {name} passed")
-          print("### Android 15 · x86_64")
-          for module in ("core/data", "app", "app-android"):
-              reports = Path(module, "build/outputs/androidTest-results/connected")
-              cases = [case for xml in reports.rglob("TEST-*.xml")
-                       for case in ElementTree.parse(xml).iter("testcase")]
-              passed = sum(all(case.find(tag) is None for tag in ("skipped", "failure", "error"))
-                           for case in cases)
-              print(f"- `{module}` — {passed}/{len(cases)} passed")
-              if module == "app-android" and not any(
-                  case.get("classname", "").endswith(".CloudLibraryUiTest") for case in cases
-              ):
-                  raise SystemExit("Missing cloud UI test")
-              if not passed or passed != len(cases):
-                  raise SystemExit(f"Missing, skipped or failed device tests in {module}")
-          PY
-
-      - name: Upload Playwright report and screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-android-cloud-sync
-          retention-days: 7
-          path: |
-            e2e/playwright-report/
-            e2e/test-results/web.xml
-
-      - name: Upload Android test reports and logcat
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-35-device-tests
-          retention-days: 7
-          path: |
-            **/build/reports/androidTests/connected/
-            **/build/outputs/androidTest-results/connected/
+    with:
+      client_ref: ${{ github.sha }}
+      server_ref: 32529673d4c423545e2b3315330d47048101e54d
 
   verify-ohos:
     name: Verify HarmonyOS Boundaries & KLIB (ohosArm64)

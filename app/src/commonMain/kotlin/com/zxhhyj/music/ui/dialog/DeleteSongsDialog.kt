@@ -27,7 +27,6 @@ import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 import com.zxhhyj.music.ui.navigation.BlockPageNavigationWhileActive
 import com.zxhhyj.music.ui.selection.LocalSelectionManager
 import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.basic.YesNoDialog
 import org.jetbrains.compose.resources.stringResource
 
 /** 批量从媒体库移除，不删除原文件；完成后清空选择。 / Batch removal without deleting files; clears selection afterward. */
@@ -41,7 +40,7 @@ fun DeleteSongsDialog(songs: List<SongBean>) {
     var failed by rememberComponentState("failed") { false }
     if (removing) BlockPageNavigationWhileActive()
 
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = { if (!removing) actions.dismissAllDialogs() },
         title = stringResource(Res.string.remove_songs_title),
         positive = {},

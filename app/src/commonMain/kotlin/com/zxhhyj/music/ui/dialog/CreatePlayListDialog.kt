@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.ui.basic.AppTextField
-import com.zxhhyj.ui.basic.YesNoDialog
 import org.jetbrains.compose.resources.stringResource
 import com.zxhhyj.music.resources.cancel
 import com.zxhhyj.music.resources.create
@@ -32,7 +31,7 @@ fun CreatePlayListDialog() {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var title by rememberComponentState("title") { "" }
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = { actions.dismissAllDialogs() },
         title = stringResource(Res.string.create_playlist),
         positive = {

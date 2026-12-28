@@ -12,10 +12,16 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: verify
+    permissions:
+      contents: write
     name: Build & Package Client Release
     runs-on: ubuntu-latest
     env:
@@ -23,9 +29,11 @@ jobs:
     steps:
       - name: Determine release version
         id: meta
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            ver="${{ inputs.version }}"
+            ver="$REQUESTED_VERSION"
             ver="${ver#client-v}"
             ver="${ver#v}"
             tag="client-v${ver}"
@@ -35,9 +43,11 @@ jobs:
             ver="${ver#v}"
           fi
           code=$(( $(date +%s) / 60 ))
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$ver"
+            echo "code=$code"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -96,12 +106,12 @@ jobs:
           VER: ${{ steps.meta.outputs.version }}
         run: |
           gh release create "$TAG" \
-            build/release/star-music-web-${VER}.tar.zst \
-            build/release/star-music-client-${VER}-android-release-debug-signed.apk \
+            "build/release/star-music-web-${VER}.tar.zst" \
+            "build/release/star-music-client-${VER}-android-release-debug-signed.apk" \
             build/release/SHA256SUMS \
             --title "Star Music Client $VER" \
             --notes "Star Music Client $VER (Web player + Android APK)" || \
           gh release upload "$TAG" --clobber \
-            build/release/star-music-web-${VER}.tar.zst \
-            build/release/star-music-client-${VER}-android-release-debug-signed.apk \
+            "build/release/star-music-web-${VER}.tar.zst" \
+            "build/release/star-music-client-${VER}-android-release-debug-signed.apk" \
             build/release/SHA256SUMS

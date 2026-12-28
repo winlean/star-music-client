@@ -19,7 +19,6 @@ import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.domain.playback.PlayerTimerManager
 import com.zxhhyj.ui.basic.AppTextField
-import com.zxhhyj.ui.basic.YesNoDialog
 import org.jetbrains.compose.resources.stringResource
 import com.zxhhyj.music.resources.cancel
 import com.zxhhyj.music.resources.custom_timer
@@ -34,7 +33,7 @@ fun CustomTimerDialog() {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var minutes by rememberComponentState<Int?>("minutes") { null }
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = {
             actions.dismissDialog(timerEntryId)
         },

@@ -22,7 +22,6 @@ import com.zxhhyj.sae.domain.model.media.ScanRejection
 import com.zxhhyj.sae.domain.model.media.ScanResult
 import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.basic.ComposeToast
-import com.zxhhyj.ui.basic.YesNoDialog
 import com.zxhhyj.ui.theme.StarTheme
 import org.jetbrains.compose.resources.stringResource
 
@@ -58,7 +57,7 @@ fun RefreshLocalMediaLibDialog() {
     fun dismissOwnEntry() {
         actions.dismissDialog(refreshEntryId)
     }
-    YesNoDialog(
+    MusicDialog(
         onDismissRequest = { dismissOwnEntry() },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         title = stringResource(Res.string.source_refresh_all),
