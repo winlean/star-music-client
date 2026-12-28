@@ -1,114 +1,139 @@
-"""Start a disposable OpenHarmony phone and validate the CI HAP."""
+"""Run Star Music on a fresh ARM64 OpenHarmony phone in a GitHub-hosted job."""
 import os
 import re
+import signal
 import subprocess
-import sys
 import time
 from pathlib import Path
 
-out = Path("build/openharmony")
-out.mkdir(parents=True, exist_ok=True)
-target = "127.0.0.1:15551"
-bundle = "com.zxhhyj.music"
-hap = Path("build/harmony/entry-default-unsigned.hap").resolve()
+OUT = Path("build/openharmony")
+TARGET = "127.0.0.1:15551"
+BUNDLE = "com.zxhhyj.music"
+HAP = Path("build/harmony/entry-default-unsigned.hap").resolve()
+STEPS = (
+    "starting", "ready", "login-a", "uploaded", "synced", "played-and-paused",
+    "download-verified", "isolated-b", "restored-a", "deleted-and-logged-out", "passed",
+)
+BRIDGES = (
+    "Succeeded in loading the content.", "local media bridge registered",
+    "system bridge registered", "iap bridge registered",
+)
 
 
 def hdc(*args, timeout=30):
-    try:
-        return subprocess.run(["hdc", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=timeout, text=True, errors="replace").stdout.strip()
-    except subprocess.TimeoutExpired:
-        print("HDC timeout", args)
-        return ""
+    # HDC also reports some failures via stdout with exit code zero.
+    result = subprocess.run(["hdc", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=timeout, text=True, errors="replace")
+    if result.returncode:
+        raise RuntimeError(f"hdc {args}: {result.stdout}")
+    return result.stdout.strip()
+
+
+def device(*args, timeout=30):
+    return hdc("-t", TARGET, *args, timeout=timeout)
 
 
 def shell(command, timeout=30):
-    return hdc("-t", target, "shell", command, timeout=timeout)
+    return device("shell", command, timeout=timeout)
 
 
-def boot():
-    directory = Path(os.environ["RUNNER_TEMP"]) / "phone"
-    launcher, = directory.rglob("launch/" + ("macos.command" if sys.platform == "darwin" else "linux.sh"))
-    with (out / "qemu.log").open("w") as log:
-        process = subprocess.Popen(["bash", str(launcher), "--headless", "--accel", "tcg",
-                                    "--hdc-port", "15551", "--audio", "none", "--allow-unsigned-hap",
-                                    "--lang", "en", "-r", "540x960", "-s", "4", "-m", "4096"],
-                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
-    print("Started", launcher, "pid", process.pid)
-    print(hdc("start"))
+def wait_for_guest(process):
     deadline = time.monotonic() + 1200
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"QEMU exited with {process.returncode}")
-        if target not in hdc("list", "targets"):
-            print(hdc("tconn", target, timeout=10))
-        else:
-            state = shell('uname -m; param get bootevent.account.ready; hidumper -s AccountMgr -a "-os_account_infos"')
-            (out / "account.log").write_text(state)
-            print(state[:500])
-            if ("aarch64" in state and re.search(r'ID:\s*100\b', state) and
-                    re.search(r'isForeground:\s*(1|true)\b', state)):
-                print(shell("param get const.product.software.version; param get const.ohos.apiversion"))
-                return
+            raise RuntimeError(f"QEMU stopped during boot (exit {process.returncode})")
+        try:
+            if TARGET not in hdc("list", "targets").split():
+                print(hdc("tconn", TARGET, timeout=10))
+            else:
+                state = shell('uname -m; param get bootevent.account.ready; hidumper -s AccountMgr -a "-os_account_infos"')
+                (OUT / "account.log").write_text(state)
+                if ("aarch64" in state and re.search(r'ID:\s*100\b', state)
+                        and re.search(r'isForeground:\s*(1|true)\b', state)):
+                    print(state)
+                    print(shell("param get const.product.software.version; param get const.ohos.apiversion"))
+                    return
+        except (subprocess.TimeoutExpired, RuntimeError) as error:
+            print(f"HDC still starting: {error}")
         time.sleep(6)
     raise RuntimeError("OpenHarmony account 100 did not reach the foreground")
 
 
-def capture():
-    print(shell("snapshot_display -f /data/local/tmp/star.png", timeout=60))
-    print(hdc("-t", target, "file", "recv", "/data/local/tmp/star.png", str(out.resolve() / "star.png")))
+def screenshot(name):
+    path = OUT / (name + ".jpeg")
+    remote = "/data/local/tmp/" + path.name
+    print(shell("snapshot_display -f " + remote, timeout=60))
+    print(device("file", "recv", remote, str(path.resolve())))
+    if not path.is_file() or not path.read_bytes().startswith(b"\xff\xd8\xff"):
+        raise RuntimeError(f"Missing device screenshot: {name}")
 
 
 def launch():
-    print(shell("uname -a; param get bootevent.boot.completed; param get ohos.boot.qemu.allow_unsigned_hap"))
-    install = hdc("-t", target, "install", str(hap), timeout=240)
-    print(install)
-    (out / "install.log").write_text(install)
+    forward = device("rport", "tcp:18081", "tcp:18081")
+    if "OK" not in forward:
+        raise RuntimeError(f"Failed to forward the test API: {forward}")
+    install = device("install", str(HAP), timeout=240)
+    (OUT / "install.log").write_text(install)
     if "install bundle successfully" not in install:
-        raise RuntimeError("HAP installation failed")
-    print(shell("aa start -a EntryAbility -b " + bundle, timeout=90))
+        raise RuntimeError(f"Failed installing the test HAP: {install}")
+    print(install)
+    # On TCG the user can be active long before SceneBoard can handle a launch.
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        if shell("param get init.sceneboard.finish").strip() == "true":
+            break
+        time.sleep(5)
+    else:
+        raise RuntimeError("SceneBoard never finished starting")
+    for attempt in range(3):
+        print(shell("power-shell wakeup; power-shell timeout -o 1800000"))
+        if attempt:
+            print(shell("uitest uiInput swipe 270 830 270 120 1000", timeout=90))
+        time.sleep(10)
+        start = shell("aa start -a EntryAbility -b " + BUNDLE, timeout=120)
+        print(start)
+        if "10106102" not in start:
+            break
+    if "start ability successfully" not in start.lower():
+        raise RuntimeError(f"Could not launch EntryAbility: {start}")
     deadline = time.monotonic() + 240
     first_pid = None
     while time.monotonic() < deadline:
-        pid = shell("pidof " + bundle)
-        print("Star Music pid", pid)
-        if not pid.isdecimal():
-            if first_pid:
-                raise RuntimeError("Star Music exited")
-        else:
-            first_pid = first_pid or pid
+        pid = shell("pidof " + BUNDLE + " || true")
+        if first_pid and first_pid != pid:
+            raise RuntimeError("Star Music exited or restarted during startup")
+        if pid.isdecimal():
+            first_pid = pid
             logs = shell("hilog -x -P " + pid)
-            (out / "app.log").write_text(logs)
-            if all(s in logs for s in ("Succeeded in loading the content.", "local media bridge registered",
-                                       "system bridge registered", "iap bridge registered")):
-                time.sleep(15)
-                capture()
-                if shell("pidof " + bundle) != first_pid or not (out / "star.png").is_file():
-                    raise RuntimeError("Star Music crashed or screenshot missing")
-                print("Star Music opened and registered all bridges")
-                return first_pid
+            (OUT / "app.log").write_text(logs)
+            if "Compose controller creation failed" in logs or "Exception creating compose controller" in logs:
+                raise RuntimeError("Compose initialization failed")
+            if all(marker in logs for marker in BRIDGES):
+                print(f"Star Music opened with all three bridges (PID {pid})")
+                return pid
         time.sleep(5)
     raise RuntimeError("Startup incomplete")
 
 
-def cloud():
-    forward = hdc("-t", target, "rport", "tcp:18081", "tcp:18081")
-    print(forward)
-    if "OK" not in forward:
-        raise RuntimeError("HDC could not connect the guest to the test API")
-    pid = launch()
-    expected = ["starting", "ready", "login-a", "uploaded", "synced", "played-and-paused",
-                "download-verified", "isolated-b", "restored-a", "deleted-and-logged-out", "passed"]
+def check_flow(pid):
     deadline = time.monotonic() + 600
+    previous = ""
     while time.monotonic() < deadline:
-        report = shell(f"cat /data/app/el2/100/base/{bundle}/files/cloud-flow.txt")
-        (out / "cloud-flow.txt").write_text(report)
-        print(report)
-        if shell("pidof " + bundle) != pid:
-            raise RuntimeError("Application quit or restarted")
-        if report.splitlines() == expected:
-            print("Cloud flow passed")
+        report = shell(f"cat /data/app/el2/100/base/{BUNDLE}/files/cloud-flow.txt")
+        if report != previous:
+            (OUT / "cloud-flow.txt").write_text(report)
+            print(report)
+            previous = report
+        if shell("pidof " + BUNDLE) != pid:
+            raise RuntimeError("Application exited or restarted")
+        if tuple(report.splitlines()) == STEPS:
+            screenshot("star")
+            if shell("pidof " + BUNDLE) != pid:
+                raise RuntimeError("Star Music did not survive the final screenshot")
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print("### OpenHarmony ARM64 · Star Music", file=summary)
+                for step in STEPS:
+                    print(f"- {step}", file=summary)
             return
         if "failed " in report:
             raise RuntimeError("Cloud test failed")
@@ -116,12 +141,44 @@ def cloud():
     raise RuntimeError("Incomplete cloud flow")
 
 
-try:
-    {"boot": boot, "launch": launch, "cloud": cloud}[sys.argv[1]]()
-except Exception:
-    print((out / "qemu.log").read_text(errors="replace")[-1800:])
-    if target in hdc("list", "targets"):
-        (out / "hilog.txt").write_text(shell("hilog -x | tail -8000", timeout=60))
-        print(shell("ls -l /data/log/faultlog/faultlogger; aa dump -a | head -80"))
-        capture()
-    raise
+def diagnostics():
+    try:
+        if TARGET in hdc("list", "targets"):
+            (OUT / "hilog.txt").write_text(shell("hilog -x | tail -12000", timeout=90))
+            (OUT / "faults.txt").write_text(shell(
+                "ls -l /data/log/faultlog/faultlogger; head -100 /data/log/faultlog/faultlogger/*zxhhyj* 2>/dev/null || true"
+            ))
+            (OUT / "abilities.txt").write_text(shell("aa dump -a; ls -l /data/log/faultlog/faultlogger"))
+            screenshot("failure")
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"Device diagnostics unavailable: {error}")
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    launcher, = (Path(os.environ["RUNNER_TEMP"]) / "phone").rglob("launch/linux.sh")
+    command = ["bash", str(launcher), "--headless", "--accel", "tcg", "--hdc-port", TARGET.split(":")[1],
+               "--audio", "none", "--allow-unsigned-hap", "--lang", "en", "-r", "540x960", "-s", "4", "-m", "4096"]
+    with (OUT / "qemu.log").open("w") as log:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        print(hdc("start", timeout=60))
+        wait_for_guest(process)
+        pid = launch()
+        check_flow(pid)
+    except Exception:
+        diagnostics()
+        raise
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+
+
+if __name__ == "__main__":
+    main()
