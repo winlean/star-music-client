@@ -171,7 +171,7 @@ def await_report(pid, name, success, timeout):
                 raise RuntimeError(report)
             if report.splitlines()[-1] == success:
                 print(report)
-                return
+                return report
         time.sleep(2)
     raise RuntimeError(f"Timed out waiting for {name}")
 
@@ -191,12 +191,31 @@ def upgrade():
     return pid
 
 
+def check_media_report(report):
+    lines = report.splitlines()
+    screen = re.fullmatch(r"screen-off (CloudAlpha|CloudBeta) (\d+)->(\d+) locked=(true|false)",
+                          lines[1]) if len(lines) >= 2 else None
+    if not screen or int(screen[3]) - int(screen[2]) < 3000:
+        raise RuntimeError("Missing screen-off playback progress")
+    first = screen[1]
+    other = "CloudBeta" if first == "CloudAlpha" else "CloudAlpha"
+    expected = ["background", lines[1], "paused", "resumed", f"next {other}",
+                "seeked", f"auto-next {first}", "passed"]
+    if lines != expected:
+        raise RuntimeError(f"Missing or out-of-order AVSession actions: {lines}")
+
+
 def check_background(pid):
     if shell(f"touch {FILES}/check-background && echo OK") != "OK":
         raise RuntimeError("Cannot start background test")
     print(shell("uitest uiInput keyEvent Home", timeout=90))
     print(shell("power-shell suspend"))
-    await_report(pid, "avsession.txt", "passed", 250)
+    report = await_report(pid, "avsession.txt", "passed", 250)
+    check_media_report(report)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print("### Eclipse Oniro · AVSession", file=summary)
+        for line in report.splitlines():
+            print(f"- {line}", file=summary)
     start_ability()
     require_original_process(pid)
     if shell(f"touch {FILES}/foreground.ack && echo OK") != "OK":

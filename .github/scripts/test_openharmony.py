@@ -34,6 +34,18 @@ class ProcessCheckTest(unittest.TestCase):
                 self.check_samples(*samples)
 
 
+class MediaReportTest(unittest.TestCase):
+    def test_requires_progress_commands_and_automatic_return_to_first_track(self):
+        report = ("background\nscreen-off CloudBeta 1000->4000 locked=false\npaused\n"
+                  "resumed\nnext CloudAlpha\nseeked\nauto-next CloudBeta\npassed")
+        openharmony.check_media_report(report)
+        openharmony.check_media_report(report.replace("false", "true"))
+        for invalid in ("passed", report.replace("4000", "3999"), report.replace("paused\n", ""),
+                        report.replace("CloudAlpha", "CloudBeta"), report.replace("locked=false", "")):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                openharmony.check_media_report(invalid)
+
+
 class ComposeReportTest(unittest.TestCase):
     def run_flow(self, reports):
         with TemporaryDirectory() as tmp, patch.object(openharmony, "OUT", Path(tmp)), \

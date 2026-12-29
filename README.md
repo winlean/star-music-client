@@ -35,7 +35,15 @@ Android、Web 和 HarmonyOS 客户端。
 
 [客户端发布](.github/workflows/release.yml) 会针对当前提交重新运行完整 CI，通过后才能打包和发布。[跨端联调](.github/workflows/cloud-sync.yml) 也供服务端 CI 调用，返回实际验证过的客户端提交号，供服务端打包同一版本的 Web 播放器。
 
-在 Actions 运行页下载 `web-android-cloud-sync` 查看 Playwright 报告和截图，下载 `android-35-device-tests` 查看设备用例报告和 logcat。两份报告保留 7 天。缺失、失败或跳过用例会导致检查失败。
+在 Actions 运行页下载 `web-android-cloud-sync` 查看 Playwright 报告和截图，下载 `android-35-device-tests` 查看设备用例报告、logcat 和 `build/android-upgrade/` 下的安装版本、两次单独运行的升级检查结果。两份报告保留 7 天。缺失、失败或跳过用例会导致检查失败。
+
+### 后台播放和覆盖升级
+
+Android 托管模拟器通过 Home 键将应用切到后台，确认屏幕关闭且系统进入锁屏状态后持续检查 30 秒。测试读取媒体通知和 MediaSession 的歌曲信息，通过通知动作暂停和恢复，发送系统下一曲按键，跳到曲尾附近等待自动切歌。唤醒后检查原页面回到前台，停止播放后检查服务和通知均已移除。通知动作直接调用 PendingIntent，不点击系统界面的像素坐标。
+
+Android 和 Oniro 设备任务分别构建固定的旧版 [d0ef77a](https://github.com/winlean/star-music-client/commit/d0ef77a8b1a44027f92332251d2bf689d86d2c3a) 与待测提交，使用测试版本号 `2000001` 和 `2000002`。旧版登录测试账号、创建歌单、修改偏好、下载歌曲并保存播放队列。强制停止旧进程后，用 `adb install -r` 或 `hdc install -r` 覆盖安装，冷启动后通过[共享断言](.github/upgrade/UpgradeState.kt)检查会话、歌单、偏好、下载字节、队列和本地播放。验证阶段不会再次登录或重建队列。
+
+Android 使用同一调试签名，Oniro 使用未签名测试 HAP。这套检查不验证正式签名兼容性、蓝牙设备和厂商省电策略。更新旧版基线时，请同步调整两个工作流中的提交号，并确认测试代码仍能在旧版运行。
 
 ### 本地复现
 
@@ -49,7 +57,7 @@ e2e/node_modules/.bin/playwright install --only-shell chromium
 npm --prefix e2e test
 ```
 
-仅测试 Android 云曲库时，在全新测试环境运行 `bash .github/scripts/android-device-tests.sh`。不启动测试服务时，可以直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`，云曲库用例会跳过。
+仅测试 Android 云曲库时，在全新测试环境运行 `bash .github/scripts/android-device-tests.sh`。不启动测试服务时，可以直接执行 `./gradlew --no-parallel :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest :app-android:connectedDebugAndroidTest`，云曲库用例会跳过。以上命令默认跳过锁屏和覆盖安装，这两项由 GitHub Actions 在一次性模拟器中启用。
 
 ### HarmonyOS ARM64
 
@@ -65,11 +73,12 @@ CI 从 HAP 中读取入口、ArkTS 字节码、资源及原生库，核对 ARM64
 
 推送到 `main` 或 `ci/openharmony`、向 `main` 提交 PR 或手动运行 [Eclipse Oniro ARM64](.github/workflows/openharmony.yml) 时，GitHub 托管的 Ubuntu 运行器用 QEMU TCG 启动 [Eclipse Oniro 7.0.7 的 ARM64 手机镜像](https://github.com/eclipse-oniro4openharmony/device_board_oniro/releases/tag/v7.0.7)（基于 OpenHarmony 7）。工作流固定镜像版本和 SHA-256，无需 KVM、Mac、签名密钥或外部设备。
 
-1. 构建任务在独立工作目录中加入[测试入口和流程](.github/openharmony/)，保留应用的 ArkTS 页面、Compose、原生库和播放器。Oniro 镜像支持直接安装未签名的测试 HAP。请勿分发 `openharmony-cloud-test-hap`。
-2. 设备任务创建独立 PostgreSQL 16 和 Ktor 测试服务，通过 HDC 反向转发连接运行器的本地端口。应用启动后检查页面加载、媒体、系统及内购桥接注册。
+1. 构建任务在独立工作目录中加入[测试入口和流程](.github/openharmony/)，保留应用的 ArkTS 页面、Compose、原生库和播放器。请勿分发 `openharmony-cloud-test-hap-baseline` 或 `openharmony-cloud-test-hap-candidate`。
+2. 设备任务创建独立 PostgreSQL 16 和 Ktor 测试服务，通过 HDC 反向转发连接运行器的本地端口。检查两版的安装版本号、启动进程及桥接注册，完成上述升级验证后清理测试数据。
 3. [Compose 控件测试](.github/openharmony/ComposeControls.kt) 通过 `LocalSemanticsOwner` 读取合并后的语义树，复用 Android 的 `testTag`、文字和无障碍描述。使用 `SetText`、`ScrollToIndex` 和 `OnClick` 操作控件。找不到唯一可见且启用的目标时测试失败。截图仅供复查，不使用坐标或 OCR 定位。
 4. 从曲库进入“更多”和账号页，登录 A，通过上传按钮选择两首静音 FLAC，返回曲库后点歌、切歌、暂停并从指定歌曲菜单下载。核对下载字节，验证 B 的空曲库、播放队列和下载隔离，再切回 A 核对两首歌和下载记录。清理时通过客户端业务接口删除云端歌曲，检查列表清空并点击退出。
-5. 在 Actions 的 `openharmony-cloud` 产物中查看曲库、“更多”、返回曲库的截图、启动日志和按顺序核对的 `cloud-flow.txt`。启动或业务失败时会尝试保存系统日志和故障截图。
+5. 应用进入后台并熄屏，AVSession 控制器读取元数据和播放进度，发送暂停、播放、下一曲和跳转命令，等待曲尾自动切回首曲。唤醒后核对原进程并通过 Compose 暂停。熄屏和系统锁屏状态独立记录。
+6. 在 Actions 的 `openharmony-cloud` 产物中查看安装和启动日志、`upgrade-seed.txt`、`avsession.txt`、按顺序核对的 `cloud-flow.txt` 和三张页面截图。启动或业务失败时会尝试保存系统日志和故障截图。
 
 这项测试独立于常规 HarmonyOS 构建和发布检查。测试包预设隐私同意和本地服务地址，替换系统文件选择结果。语义动作不验证触摸命中区域、系统软键盘、华为支付、实际听感或商业版 HarmonyOS 真机行为。
 

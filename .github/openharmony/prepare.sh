@@ -33,8 +33,9 @@ replace_once("OhosAppRuntime.kt", "StarMusicAppContent()", "OniroTestContent()")
 if os.environ["HAP_ROLE"] == "candidate":
     ets = Path("app-ohos/entry/src/main/ets")
     bridge = ets / "system/SystemBridge.ets"
-    replace_once(bridge, "export class SystemBridge {", """import { checkBackground } from './AvSessionProbe';
-export class SystemBridge {
+    session_import = "import { avSession } from '@kit.AVSessionKit';"
+    replace_once(bridge, session_import, session_import + "\nimport { checkBackground } from './AvSessionProbe';")
+    replace_once(bridge, "export class SystemBridge {", """export class SystemBridge {
   testBackground(): void {
     void checkBackground(this.context.filesDir, this.session);
   }""")
