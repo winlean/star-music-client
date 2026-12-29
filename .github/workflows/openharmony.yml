@@ -1,10 +1,6 @@
-name: Eclipse Oniro ARM64
+name: UI · Eclipse Oniro ARM64
 
 on:
-  push:
-    branches: [main, ci/openharmony]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

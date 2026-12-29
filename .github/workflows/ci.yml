@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify-and-web:
-    name: Verify Boundaries, Unit Tests & Web (WasmJs)
+    name: Boundaries, host tests, Android APK and Web
     runs-on: ubuntu-latest
     env:
       GRADLE_MAX_WORKERS: '4'
@@ -48,23 +48,17 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run boundaries, Android host tests and Web distribution
+      - name: Check boundaries, run host tests and build Android and Web
         run: |
           ./gradlew --no-daemon --console=plain --max-workers="$GRADLE_MAX_WORKERS" \
             verifyArchitectureBoundaries \
             verifyFeatureBoundaries \
             verifySaeBoundaries \
             testAndroidHostTest \
+            :app-android:assembleDebug \
             :app-wasm:wasmJsBrowserDistribution
+          test -s app-android/build/outputs/apk/debug/app-android-debug.apk
           test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
-
-  build-android:
-    uses: ./.github/workflows/cloud-sync.yml
-    permissions:
-      contents: read
-    with:
-      client_ref: ${{ github.sha }}
-      server_ref: b480e4a1d80d9cf480b44dc0fc80c18f7e74ca5c
 
   verify-ohos:
     name: Verify HarmonyOS boundaries, KLIB & unsigned ARM64 HAP

@@ -1,26 +1,19 @@
-name: Cloud sync
+name: UI · Android and Web
 
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
-      client_ref:
-        type: string
-        required: true
       server_ref:
+        description: 'winlean/star-music-server branch, tag or commit'
         type: string
+        default: 'b480e4a1d80d9cf480b44dc0fc80c18f7e74ca5c'
         required: true
-    outputs:
-      client_sha:
-        description: Exact Web and Android revision tested
-        value: ${{ jobs.build-android.outputs.client_sha }}
 
 jobs:
   build-android:
     name: Android 15 and Web cloud sync
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      client_sha: ${{ steps.client.outputs.commit }}
     permissions:
       contents: read
     env:
@@ -39,11 +32,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - name: Checkout Web and Android client
-        id: client
         uses: actions/checkout@v4
         with:
-          repository: winlean/star-music-client
-          ref: ${{ inputs.client_ref }}
           persist-credentials: false
 
       - name: Checkout the matching test server
