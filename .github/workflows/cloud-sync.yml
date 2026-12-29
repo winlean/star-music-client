@@ -46,6 +46,14 @@ jobs:
           ref: ${{ inputs.client_ref }}
           persist-credentials: false
 
+      - name: Checkout the fixed Android upgrade baseline
+        uses: actions/checkout@v4
+        with:
+          repository: winlean/star-music-client
+          ref: d0ef77a8b1a44027f92332251d2bf689d86d2c3a
+          path: .ci/baseline
+          persist-credentials: false
+
       - name: Checkout the matching test server
         uses: actions/checkout@v4
         with:
@@ -78,6 +86,12 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Build previous debug APK for upgrade testing
+        working-directory: .ci/baseline
+        env:
+          APP_VERSION_CODE: '2000001'
+        run: ./gradlew --no-daemon --console=plain --max-workers=3 :app-android:assembleDebug
 
       - name: Set up Node for Playwright
         uses: actions/setup-node@v4
@@ -124,6 +138,8 @@ jobs:
         run: sudo chown "$(id -u)" /dev/kvm
 
       - name: Run Playwright and Android device tests on the same library
+        env:
+          STAR_UPGRADE_TEST: 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -136,6 +152,8 @@ jobs:
       - name: Check APK and device test results
         run: |
           test -s app-android/build/outputs/apk/debug/app-android-debug.apk
+          test -s build/android-upgrade/passed.txt
+          cat build/android-upgrade/passed.txt >> "$GITHUB_STEP_SUMMARY"
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           from pathlib import Path
           from xml.etree import ElementTree
@@ -167,6 +185,10 @@ jobs:
                   case.get("classname", "").endswith(".CloudLibraryUiTest") for case in cases
               ):
                   raise SystemExit("Missing cloud UI test")
+              if module == "app-android" and not any(
+                  case.get("name") == "backgroundLockScreenControlsAndAutoAdvance" for case in cases
+              ):
+                  raise SystemExit("Missing background playback test")
               if not passed or passed != len(cases):
                   raise SystemExit(f"Missing, skipped or failed device tests in {module}")
           PY
@@ -188,5 +210,6 @@ jobs:
           name: android-35-device-tests
           retention-days: 7
           path: |
+            build/android-upgrade/
             **/build/reports/androidTests/connected/
             **/build/outputs/androidTest-results/connected/

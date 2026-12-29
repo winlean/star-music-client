@@ -9,12 +9,13 @@ from pathlib import Path
 OUT = Path("build/openharmony")
 TARGET = "127.0.0.1:15551"
 BUNDLE = "com.zxhhyj.music"
+BASELINE = Path("build/baseline/entry-default-unsigned.hap").resolve()
 HAP = Path("build/harmony/entry-default-unsigned.hap").resolve()
 FILES = f"/data/app/el2/100/base/{BUNDLE}/files"
 STEPS = (
-    "starting", "screen-library", "screen-more", "login-a", "uploaded-CloudAlpha", "uploaded-CloudBeta",
+    "starting", "upgrade-verified", "screen-library", "screen-more", "login-a", "uploaded-CloudAlpha", "uploaded-CloudBeta",
     "screen-return", "playing", "next-track", "paused", "download-verified", "isolated-b", "restored-a",
-    "deleted-and-logged-out", "passed",
+    "background", "foreground-verified", "deleted-and-logged-out", "passed",
 )
 BRIDGES = (
     "Succeeded in loading the content.", "local media bridge registered",
@@ -106,15 +107,19 @@ def screenshot(name):
     return path
 
 
-def launch():
-    forward = device("rport", "tcp:18081", "tcp:18081")
-    if "OK" not in forward:
-        raise RuntimeError(f"Failed to forward the test API: {forward}")
-    install = device("install", str(HAP), timeout=240)
-    (OUT / "install.log").write_text(install)
-    if "install bundle successfully" not in install:
-        raise RuntimeError(f"Failed installing the test HAP: {install}")
-    print(install)
+def install(hap, version, replace=False):
+    args = ["install", "-r"] if replace else ["install"]
+    result = device(*args, str(hap), timeout=240)
+    info = shell("bm dump -n " + BUNDLE, timeout=60)
+    (OUT / f"install-{version}.log").write_text(result + "\n" + info)
+    if "install bundle successfully" not in result:
+        raise RuntimeError(f"Failed installing {version}: {result}")
+    if not re.search(rf'"versionCode"\s*:\s*{version}\b', info):
+        raise RuntimeError(f"Could not confirm installed version {version}")
+    print(f"Installed {version} (replace={replace})")
+
+
+def start_ability():
     # Oniro dismisses the keyguard automatically, sometimes well after boot.
     deadline = time.monotonic() + 480
     while time.monotonic() < deadline:
@@ -128,6 +133,10 @@ def launch():
         raise RuntimeError("Oniro keyguard did not unlock")
     if "start ability successfully" not in start.lower():
         raise RuntimeError(f"Could not launch EntryAbility: {start}")
+
+
+def launch(label):
+    start_ability()
     deadline = time.monotonic() + 240
     pid = None
     while time.monotonic() < deadline:
@@ -141,7 +150,7 @@ def launch():
         else:
             require_original_process(pid)
         logs = shell("hilog -x -P " + pid, timeout=60)
-        (OUT / "app.log").write_text(logs)
+        (OUT / f"{label}.log").write_text(logs)
         if "Compose controller creation failed" in logs or "Exception creating compose controller" in logs:
             raise RuntimeError("Compose initialization failed")
         if all(marker in logs for marker in BRIDGES):
@@ -149,6 +158,49 @@ def launch():
             return pid
         time.sleep(5)
     raise RuntimeError("Startup incomplete")
+
+
+def await_report(pid, name, success, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        require_original_process(pid)
+        report = shell(f"if test -f {FILES}/{name}; then cat {FILES}/{name}; fi")
+        if report:
+            (OUT / name).write_text(report)
+            if "failed " in report:
+                raise RuntimeError(report)
+            if report.splitlines()[-1] == success:
+                print(report)
+                return
+        time.sleep(2)
+    raise RuntimeError(f"Timed out waiting for {name}")
+
+
+def upgrade():
+    forward = device("rport", "tcp:18081", "tcp:18081")
+    if "OK" not in forward:
+        raise RuntimeError(f"Failed to forward the test API: {forward}")
+    install(BASELINE, 2000001)
+    original = launch("baseline")
+    await_report(original, "upgrade-seed.txt", "seeded", 300)
+    print(shell("aa force-stop " + BUNDLE))
+    install(HAP, 2000002, replace=True)
+    pid = launch("app")
+    if pid == original or shell(f"cat {FILES}/upgrade-seed.txt") != "seeded":
+        raise RuntimeError("Missing cold start or lost app files after update")
+    return pid
+
+
+def check_background(pid):
+    if shell(f"touch {FILES}/check-background && echo OK") != "OK":
+        raise RuntimeError("Cannot start background test")
+    print(shell("uitest uiInput keyEvent Home", timeout=90))
+    print(shell("power-shell suspend"))
+    await_report(pid, "avsession.txt", "passed", 250)
+    start_ability()
+    require_original_process(pid)
+    if shell(f"touch {FILES}/foreground.ack && echo OK") != "OK":
+        raise RuntimeError("Cannot acknowledge foreground return")
 
 
 def check_flow(pid):
@@ -164,7 +216,9 @@ def check_flow(pid):
             if steps[:len(observed)] != observed or steps != STEPS[:len(steps)]:
                 raise RuntimeError("Failed or out-of-order Compose UI test")
             for step in steps[len(observed):]:
-                if step.startswith("screen-"):
+                if step == "background":
+                    check_background(pid)
+                elif step.startswith("screen-"):
                     page = step.removeprefix("screen-")
                     screenshot(page)
                     require_original_process(pid)
@@ -184,6 +238,7 @@ def check_flow(pid):
 def diagnostics():
     try:
         if TARGET in hdc("list", "targets"):
+            print(shell("power-shell wakeup"))
             (OUT / "hilog.txt").write_text(shell("hilog -x | tail -12000", timeout=90))
             (OUT / "faults.txt").write_text(shell(
                 "ls -l /data/log/faultlog/faultlogger; head -100 /data/log/faultlog/faultlogger/*zxhhyj* 2>/dev/null || true"
@@ -205,7 +260,7 @@ def main():
     try:
         print(hdc("start", timeout=60))
         wait_for_guest(process)
-        pid = launch()
+        pid = upgrade()
         check_flow(pid)
     except Exception:
         diagnostics()

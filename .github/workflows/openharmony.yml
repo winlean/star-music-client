@@ -2,7 +2,7 @@ name: Eclipse Oniro ARM64
 
 on:
   push:
-    branches: [main, ci/openharmony]
+    branches: [main, ci/openharmony, ci/playback-upgrade]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,17 @@ permissions:
 
 jobs:
   test-hap:
-    name: Compile Star Music for Oniro
+    name: Compile Oniro ${{ matrix.role }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: baseline
+            ref: d0ef77a8b1a44027f92332251d2bf689d86d2c3a
+            version: '2000001'
+          - role: candidate
+            ref: ${{ github.sha }}
+            version: '2000002'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -25,6 +35,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
+
+      - name: Checkout app revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: .ci/app
           persist-credentials: false
 
       - name: Verify process tracking and UI report checks
@@ -47,17 +64,20 @@ jobs:
 
       - name: Build isolated OpenHarmony test HAP
         env:
+          HAP_ROLE: ${{ matrix.role }}
+          APP_VERSION_CODE: ${{ matrix.version }}
           HOST_TYPE: ${{ runner.environment }}
         run: |
-          bash .github/openharmony/prepare.sh
+          cd .ci/app
+          bash "$GITHUB_WORKSPACE/.github/openharmony/prepare.sh"
           bash .github/scripts/build-ohos-hap.sh
           python3 .github/scripts/verify-ohos-hap.py build/harmony/entry-default-unsigned.hap
 
       - name: Upload test-only HAP
         uses: actions/upload-artifact@v4
         with:
-          name: openharmony-cloud-test-hap
-          path: build/harmony/
+          name: openharmony-cloud-test-hap-${{ matrix.role }}
+          path: .ci/app/build/harmony/
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
@@ -132,10 +152,15 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: openharmony-cloud-test-hap
+          name: openharmony-cloud-test-hap-baseline
+          path: build/baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: openharmony-cloud-test-hap-candidate
           path: build/harmony
       - name: Boot Oniro ARM64, launch Star Music and test cloud playback
         run: |
+          (cd build/baseline && sha256sum -c SHA256SUMS)
           (cd build/harmony && sha256sum -c SHA256SUMS)
           python3 -u .github/scripts/openharmony.py
       - name: Save device evidence

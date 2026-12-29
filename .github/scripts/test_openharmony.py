@@ -39,21 +39,23 @@ class ComposeReportTest(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch.object(openharmony, "OUT", Path(tmp)), \
                 patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary.md")), \
                 patch.object(openharmony, "require_original_process"), patch("time.sleep"), \
+                patch.object(openharmony, "check_background") as background, \
                 patch.object(openharmony, "screenshot") as capture, \
                 patch.object(openharmony, "shell", side_effect=reports):
             openharmony.check_flow("3184")
+            background.assert_called_once_with("3184")
             return [call.args[0] for call in capture.call_args_list]
 
     def test_captures_each_screen_once_and_requires_all_ui_steps(self):
         steps = openharmony.STEPS
-        library = "\n".join(steps[:2])
-        reports = ["", library, "OK", library, "\n".join(steps[:3]), "OK",
-                   "\n".join(steps[:7]), "OK", "\n".join(steps)]
+        library = "\n".join(steps[:3])
+        reports = ["", library, "OK", library, "\n".join(steps[:4]), "OK",
+                   "\n".join(steps[:8]), "OK", "\n".join(steps)]
         self.assertEqual(self.run_flow(reports), ["library", "more", "return"])
 
     def test_rejects_failed_skipped_restarted_and_unknown_steps(self):
         for reports in (["starting\nfailed missing node"], ["starting\npassed"], ["starting", ""],
-                        ["starting\nscreen-unknown"], ["starting\nscreen-library", "permission denied"]):
+                        ["starting\nupgrade-verified\nscreen-unknown"], ["starting\nupgrade-verified\nscreen-library", "permission denied"]):
             with self.subTest(reports=reports), self.assertRaises(RuntimeError):
                 self.run_flow(reports)
 

@@ -15,6 +15,7 @@ import com.zxhhyj.music.data.media.starMusicCloudSourceId
 import com.zxhhyj.music.domain.auth.AuthController
 import com.zxhhyj.music.domain.library.DownloadedTrackRegistry
 import com.zxhhyj.music.domain.library.MediaLibraryController
+import com.zxhhyj.music.domain.library.PlaylistController
 import com.zxhhyj.music.domain.playback.PlayerManager
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.platform.OhosUploadFileHandle
@@ -80,9 +81,16 @@ internal fun OniroTestContent() {
                 record("starting")
                 withTimeout(900_000L) {
                     AppInitializer.awaitPlaybackReady()
-                    check(AuthController.user == null && songs.isEmpty())
-                    SettingsController.MusicServerUrl = ORIGIN
-                    SettingsController.AgreePrivacyPolicy = true
+                    UpgradeState.verify(cloudAudioFixture("CloudAlpha"))
+                    record("upgrade-verified")
+                    PlayerManager.clearPlayList()
+                    val copy = DownloadedTrackRegistry.all().single()
+                    check(DownloadedTrackRegistry.removeLocalCopy(copy.cacheKey))
+                    PlaylistController.remove(PlaylistController.playList.single { it.name == "升级 · Keep me" })
+                    check(MediaLibraryController.deleteFromSource(songs.single()) is ProviderResult.Success)
+                    AuthController.logout()
+                    withTimeout(30_000L) { while (songs.isNotEmpty()) delay(100) }
+                    check(AuthController.user == null)
                     ready = true
                     checkNotNull(controls) { "Missing Compose semantics owner" }.runCloudFlow(::record)
                 }
@@ -209,6 +217,17 @@ private suspend fun ComposeControls.runCloudFlow(record: (String) -> Unit) {
     check(songs.size == 2 && songs.map { it.data }.toSet() == ids)
     check(DownloadedTrackRegistry.visibleTo(source).single() == download)
     record("restored-a")
+
+    clickText(names.first())
+    waitPlaying(names.first())
+    record("background")
+    withTimeout(300_000L) {
+        while (!SystemFileSystem.exists(Path("$FILES/foreground.ack"))) delay(250)
+    }
+    waitPlaying(names.first())
+    clickDescription(getString(Res.string.pause))
+    await("paused after returning") { PlayerManager.pause.value }
+    record("foreground-verified")
 
     // Cleanup and verify the remote library independently of the displayed list.
     for (song in songs.toList()) {

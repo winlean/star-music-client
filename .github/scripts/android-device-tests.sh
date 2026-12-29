@@ -14,8 +14,20 @@ else
   "$adb" reverse tcp:18081 tcp:18081
 fi
 trap '"$adb" reverse --remove tcp:18081' EXIT
+args=()
+if [[ "${STAR_UPGRADE_TEST:-}" == true && "${GITHUB_ACTIONS:-}" == true ]]; then
+  export APP_VERSION_CODE=2000002
+  cp .github/upgrade/*.kt app-android/src/androidTest/kotlin/com/zxhhyj/music/
+  args+=(-Pandroid.testInstrumentationRunnerArguments.notClass=com.zxhhyj.music.UpgradeInstallationTest)
+  "$adb" shell locksettings set-disabled false
+fi
 ./gradlew --no-daemon --console=plain --no-parallel --continue \
   --max-workers="${GRADLE_MAX_WORKERS:-2}" -Pandroid.testInstrumentationRunnerArguments.cloudUi=true \
   -Pandroid.testInstrumentationRunnerArguments.webSync="${STAR_WEB_SYNC:-false}" \
+  -Pandroid.testInstrumentationRunnerArguments.backgroundPlayback=true "${args[@]}" \
   :app-android:assembleDebug :core:data:connectedAndroidDeviceTest :app:connectedAndroidDeviceTest \
   :app-android:connectedDebugAndroidTest
+
+if [[ "${STAR_UPGRADE_TEST:-}" == true && "${GITHUB_ACTIONS:-}" == true ]]; then
+  bash .github/scripts/android-upgrade.sh
+fi

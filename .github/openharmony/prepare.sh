@@ -4,9 +4,17 @@ set -euo pipefail
 # Only modify the separate test checkout on a disposable Actions runner.
 [[ "${GITHUB_ACTIONS:-}" == true && "${HOST_TYPE:-}" == github-hosted ]]
 app=app/src/ohosMain/kotlin/com/zxhhyj/music
-cp .github/openharmony/{CloudFlow,ComposeControls}.kt "$app/"
+tests=$(cd "$(dirname "$0")" && pwd)
+cp "$tests/../upgrade/UpgradeState.kt" "$app/"
+if [[ "$HAP_ROLE" == baseline ]]; then
+    cp "$tests/OniroBaseline.kt" "$app/"
+else
+    cp "$tests"/{CloudFlow,ComposeControls}.kt "$app/"
+    cp "$tests/AvSessionProbe.ets" app-ohos/entry/src/main/ets/system/
+fi
 python3 - "$app" <<'PY'
 import base64
+import os
 from pathlib import Path
 import sys
 
@@ -14,7 +22,7 @@ app = Path(sys.argv[1])
 
 
 def replace_once(relative_path, original, replacement):
-    path = app / relative_path
+    path = app / relative_path if isinstance(relative_path, str) else relative_path
     source = path.read_text()
     if source.count(original) != 1:
         raise SystemExit(f"Expected a single {original} in {path}")
@@ -22,7 +30,17 @@ def replace_once(relative_path, original, replacement):
 
 
 replace_once("OhosAppRuntime.kt", "StarMusicAppContent()", "OniroTestContent()")
-replace_once("ui/feature/PlatformContributions.ohos.kt",
+if os.environ["HAP_ROLE"] == "candidate":
+    ets = Path("app-ohos/entry/src/main/ets")
+    bridge = ets / "system/SystemBridge.ets"
+    replace_once(bridge, "export class SystemBridge {", """import { checkBackground } from './AvSessionProbe';
+export class SystemBridge {
+  testBackground(): void {
+    void checkBackground(this.context.filesDir, this.session);
+  }""")
+    replace_once(ets / "entryability/EntryAbility.ets", "onBackground(): void {",
+                 "onBackground(): void {\n    getOrCreateSystemBridge(this.context).testBackground();")
+    replace_once("ui/feature/PlatformContributions.ohos.kt",
              "OhosCloudUploadPicker.pickSingleAudio(CLOUD_UPLOAD_SUFFIXES)",
              "com.zxhhyj.music.pickCloudFixture()")
 
