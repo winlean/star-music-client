@@ -60,6 +60,28 @@ jobs:
           test -s app-android/build/outputs/apk/debug/app-android-debug.apk
           test -s app-wasm/build/dist/wasmJs/productionExecutable/index.html
 
+      - name: Summarize JVM logic tests
+        shell: bash
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          total = skipped = failed = 0
+          for report in sorted(Path(".").glob("**/build/test-results/testAndroidHostTest/TEST-*.xml")):
+              suite = ElementTree.parse(report).getroot()
+              print(suite.get("name"), suite.get("tests"), file=sys.stderr)
+              total += int(suite.attrib["tests"])
+              skipped += int(suite.get("skipped", 0))
+              failed += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+          passed = total - skipped - failed
+          print(f"JVM logic tests — {passed} passed, {failed} failed, {skipped} skipped")
+          if not passed or failed:
+              raise SystemExit(1)
+          PY
+
   verify-ohos:
     name: Verify HarmonyOS boundaries, KLIB & unsigned ARM64 HAP
     runs-on: ubuntu-24.04

@@ -17,7 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import com.zxhhyj.music.ui.component.MusicLazyColumn
@@ -165,7 +164,6 @@ fun AccountScreen() {
     ) { insets ->
         Box(modifier = Modifier.fillMaxSize()) {
             MusicLazyColumn(
-                contentModifier = Modifier.testTag("account-list"),
                 modifier = Modifier
                     .fillMaxHeight()
                     .widthIn(max = 640.dp)
@@ -415,7 +413,7 @@ private fun LoginFields(
     Button(
         enabled = !busy && !emailInvalid && email.isNotBlank() && password.isNotBlank(),
         onClick = onLogin,
-        modifier = Modifier.fillMaxWidth().testTag("account-login"),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(stringResource(Res.string.login))
     }
@@ -543,7 +541,7 @@ private fun AccountHeader(
         }
         if (signedIn) {
             Spacer(Modifier.width(StarTheme.spacing.sm))
-            TextButton(modifier = Modifier.testTag("account-logout"), enabled = logoutEnabled, onClick = onLogout) {
+            TextButton(enabled = logoutEnabled, onClick = onLogout) {
                 Text(stringResource(Res.string.logout), style = StarTheme.typography.caption)
             }
         }

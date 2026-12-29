@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
@@ -131,7 +130,6 @@ internal fun MainBottomNavigation(
                 for (entry in compactEntries) {
                     val appearance = entry.compactAppearance
                     NavigationItem(
-                        modifier = Modifier.testTag("nav-${entry.id}"),
                         icon = {
                             Icon(
                                 vectorResource(appearance.icon),

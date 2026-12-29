@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -168,7 +167,7 @@ fun SongItem(
         onLongClick = onLongClick,
         actions = {
             actions.invoke()
-            AppIconButton(modifier = Modifier.testTag("song-menu"), onClick = { overlayActions.showSongMenu(songBean) }) {
+            AppIconButton(onClick = { overlayActions.showSongMenu(songBean) }) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_more_vert),
                     contentDescription = stringResource(Res.string.more)

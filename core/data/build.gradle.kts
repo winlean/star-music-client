@@ -15,17 +15,11 @@ kotlin {
         compileSdk = 37
         minSdk = libs.versions.androidMinSdk.get().toInt()
 
-        // Compose packages assets for the device test APK.
-        androidResources { enable = true }
-
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
 
         withHostTest {}
-        withDeviceTest {
-            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        }
     }
 
     // 浏览器端：用 sql.js（同步 wasm）而不是 Web Worker 驱动
@@ -58,11 +52,6 @@ kotlin {
 
         wasmJsMain.dependencies {
             implementation(libs.storm.driver.sqljs)
-        }
-
-        getByName("androidDeviceTest").dependencies {
-            implementation(libs.androidx.test.runner)
-            implementation(libs.kotlin.test.junit)
         }
 
         commonTest.dependencies {

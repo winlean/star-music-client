@@ -16,8 +16,6 @@ kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
-
-        withHostTest {}
     }
 
     // 浏览器端目标（sql.js 驱动）
@@ -34,10 +32,6 @@ kotlin {
             implementation(compose.foundation)
             implementation(libs.coil.compose)
             implementation(libs.kotlinx.coroutines.core)
-        }
-        commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

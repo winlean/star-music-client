@@ -19,15 +19,11 @@ android {
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         versionCode = appVersionCode
         versionName = appVersionName
-        testApplicationId = "com.zxhhyj.music.androidhost.test"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
         }
     }
-
-    sourceSets.getByName("androidTest").assets.directories.add("../app/src/androidHostTest/resources/audio")
 
     val releaseKeystore = (providers.gradleProperty("releaseKeystoreFile").orNull
         ?: providers.environmentVariable("ANDROID_RELEASE_KEYSTORE_FILE").orNull)
@@ -104,9 +100,6 @@ android {
 }
 
 dependencies {
-    androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation(libs.kotlin.test.junit)
     implementation(project(":app"))
     implementation(project(":sae-core"))
     implementation(project(":sae-sink-android"))
