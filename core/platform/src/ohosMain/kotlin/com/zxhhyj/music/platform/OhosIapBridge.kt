@@ -1,68 +1,14 @@
-@file:OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
+@file:OptIn(ExperimentalForeignApi::class)
 
 package com.zxhhyj.music.platform
 
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.COpaquePointer
-import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.convert
-import kotlinx.cinterop.invoke
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.usePinned
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import platform.posix.memcpy
-import kotlin.experimental.ExperimentalNativeApi
 
-/**
- * Kotlin ↔ ArkTS 华为 IAP 支付通道（请求/应答）。
- *
- * 与 [OhosMediaBridge] 同一套 NAPI 往返机制：ArkTS 注册 `StarIapBridge` 回调，
- * Kotlin 发起 JSON 请求并等待 `StarIapResult` 异步答复。
- */
-internal object OhosIapBridge {
-    private val pending = mutableMapOf<Int, CompletableDeferred<String>>()
-    private var nextRequestId = 0
-    private var invoker: CPointer<CFunction<(Int, CPointer<ByteVar>?) -> Unit>>? = null
-
-    fun attach(pointer: COpaquePointer?) {
-        invoker = pointer?.reinterpret()
-    }
-
-    fun complete(requestId: Int, payload: String) {
-        pending.remove(requestId)?.complete(payload)
-    }
-
-    suspend fun call(request: String): String? = withContext(Dispatchers.Main) {
-        val submit = invoker ?: return@withContext null
-        val requestId = nextRequestId++
-        val reply = CompletableDeferred<String>()
-        pending[requestId] = reply
-        try {
-            val payload = request.encodeToByteArray()
-            val terminated = ByteArray(payload.size + 1).also { payload.copyInto(it) }
-            memScoped {
-                val buffer = allocArray<ByteVar>(terminated.size)
-                terminated.usePinned { pinned ->
-                    memcpy(buffer, pinned.addressOf(0), terminated.size.convert())
-                }
-                submit(requestId, buffer)
-            }
-            reply.await()
-        } finally {
-            pending.remove(requestId)
-        }
-    }
-}
+private val OhosIapBridge = OhosRequestBridge()
 
 fun attachIapBridge(invoker: COpaquePointer?) {
     OhosIapBridge.attach(invoker)
@@ -186,7 +132,9 @@ private object OhosInAppPurchaseGateway : InAppPurchaseGateway {
     }
 
     private suspend fun send(request: IapBridgeRequest): IapBridgeReply? {
-        val raw = OhosIapBridge.call(json.encodeToString(request)) ?: return null
+        // Interactive purchases may wait for user confirmation. Never retry a timed-out purchase here.
+        val timeoutMs = if (request.op == "createPurchase") 15 * 60_000L else 90_000L
+        val raw = OhosIapBridge.call(json.encodeToString(request), timeoutMs) ?: return null
         return runCatching { json.decodeFromString(IapBridgeReply.serializer(), raw) }.getOrNull()
     }
 }

@@ -1,5 +1,5 @@
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose';
-import { MainArkUIViewController, StarIapBridge, StarMediaBridge, StarSystemBridge } from 'libentry.so';
+import { MainArkUIViewController, StarDetachBridge, StarIapBridge, StarMediaBridge, StarSystemBridge } from 'libentry.so';
 import { common } from '@kit.AbilityKit';
 import { IapBridge } from '../iap/IapBridge';
 import { LocalMediaBridge } from '../localmedia/LocalMediaBridge';
@@ -41,9 +41,15 @@ struct Index {
   }
 
   aboutToDisappear(): void {
-    this.mediaBridge?.dispose();
+    if (this.mediaBridge) {
+      StarDetachBridge(this.mediaBridge);
+      this.mediaBridge.dispose();
+    }
     this.mediaBridge = undefined;
-    this.iapBridge?.dispose();
+    if (this.iapBridge) {
+      StarDetachBridge(this.iapBridge);
+      this.iapBridge.dispose();
+    }
     this.iapBridge = undefined;
   }
 

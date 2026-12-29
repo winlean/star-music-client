@@ -49,6 +49,7 @@ kotlin {
             api(compose.ui)
             implementation(compose.foundation)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.io)
         }
         ohosMain.dependencies {
             implementation(project(":sae-source-ohos"))

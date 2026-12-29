@@ -114,6 +114,7 @@ actual suspend fun exportDownloadedFile(
                 fileName = suggestedFileName.ifBlank { "audio" },
             ),
         ),
+        timeoutMs = 30 * 60_000L,
     ) ?: return ExportFileResult.Unsupported
     val reply = runCatching { exportJson.decodeFromString<OhosExportReply>(raw) }.getOrNull()
         ?: return ExportFileResult.Failed("Invalid export reply")

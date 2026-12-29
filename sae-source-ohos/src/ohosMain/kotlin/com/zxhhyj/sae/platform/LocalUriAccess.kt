@@ -26,6 +26,9 @@ interface LocalUriAccess {
 
     /** 把 URI 打开成可读路径；null 表示当前不可用。 */
     suspend fun openPath(uri: String): String?
+
+    /** 依次交付一批路径及其在 uris 中的偏移。路径只在 read 内有效，打开失败保留 null 占位。 */
+    suspend fun withOpenPaths(uris: List<String>, read: suspend (Int, List<String?>) -> Unit)
 }
 
 /** [failed] 让调用方区分「目录确实是空的」和「授权失效/读不到」。 */

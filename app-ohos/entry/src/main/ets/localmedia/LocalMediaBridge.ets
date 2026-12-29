@@ -10,10 +10,11 @@ import { StarMediaPickResult } from 'libentry.so';
 /**
  * 鸿蒙本地媒体访问通道：系统 Picker 选择 + 按 URI 访问原文件（不复制）。
  *
- * Compose 侧通过 napi 发 JSON 请求，这里按 op 分派并异步回 `StarMediaPickResult`。四个能力：
- * - pick：打开系统选择器，返回文件/文件夹 URI，并立刻把授权持久化；
+ * Compose 侧通过 napi 发 JSON 请求，这里按 op 分派并异步回 `StarMediaPickResult`。
+ * - pick：打开系统选择器，返回文件/文件夹 URI，由导入流程调用 persist 持久化授权；
  * - expand：把 URI 列表展开成音频文件列表（文件夹递归），带 size/mtime；
  * - fd：把 URI 打开成 `File` 并返回 `/proc/self/fd/<fd>`，TagLib 与解码器都按这个路径读；
+ * - fdBatch：批量打开扫描文件，Kotlin 在回调返回前复制文件描述符；
  * - activate：应用重启后重新激活已持久化的授权，并报告失效的 URI。
  *
  * 之所以要 `fd` 这一跳：授权只落在 URI 上（实测原路径 directAccess=false），而标签库与解码器只接受路径。
@@ -38,6 +39,7 @@ const CODE_HUKS_KEY_NOT_EXIST: number = 12000011;
 const FD_LEASE_MS: number = 30_000;
 const FD_SWEEP_MS: number = 10_000;
 const FD_MAX: number = 32;
+const FD_BATCH_SIZE: number = 16;
 const STAT_CONCURRENCY: number = 8;
 
 interface Request {
@@ -45,7 +47,6 @@ interface Request {
   kind?: number;
   suffixes?: string[];
   maxSelect?: number;
-  skipPersist?: boolean;
   uri?: string;
   uris?: string[];
   store?: string;
@@ -66,6 +67,7 @@ interface Reply {
   httpCode?: number;
   body?: string;
   paths?: string[];
+  fds?: number[];
   entries?: Entry[];
   missing?: string[];
   failed?: string[];
@@ -73,6 +75,14 @@ interface Reply {
   message?: string;
   code?: string;
   value?: string;
+}
+
+async function closeFile(file: fileIo.File): Promise<void> {
+  try {
+    await fileIo.close(file);
+  } catch (error) {
+    hilog.warn(DOMAIN, TAG, 'close fd failed: %{public}s', describeError(error as Error));
+  }
 }
 
 class FdLease {
@@ -89,14 +99,26 @@ class FdLease {
 class FdPool {
   private leases: Map<string, FdLease> = new Map<string, FdLease>();
 
-  acquire(uri: string): string {
+  private disposed: boolean = false;
+
+  async acquire(uri: string): Promise<string> {
     const existing = this.leases.get(uri);
     if (existing !== undefined) {
       existing.expiresAt = Date.now() + FD_LEASE_MS;
       return `/proc/self/fd/${existing.file.fd}`;
     }
+    const file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+    if (this.disposed) {
+      void closeFile(file);
+      throw new Error('Media bridge has been disposed');
+    }
+    const concurrent = this.leases.get(uri);
+    if (concurrent !== undefined) {
+      void closeFile(file);
+      concurrent.expiresAt = Date.now() + FD_LEASE_MS;
+      return `/proc/self/fd/${concurrent.file.fd}`;
+    }
     this.makeRoom();
-    const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     this.leases.set(uri, new FdLease(file, Date.now() + FD_LEASE_MS));
     return `/proc/self/fd/${file.fd}`;
   }
@@ -115,6 +137,7 @@ class FdPool {
   }
 
   closeAll(): void {
+    this.disposed = true;
     const uris: string[] = [];
     this.leases.forEach((_lease: FdLease, uri: string) => {
       uris.push(uri);
@@ -151,11 +174,7 @@ class FdPool {
       return;
     }
     this.leases.delete(uri);
-    try {
-      fileIo.closeSync(lease.file);
-    } catch (error) {
-      hilog.warn(DOMAIN, TAG, 'close fd failed: %{public}s', describeError(error as Error));
-    }
+    void closeFile(lease.file);
   }
 }
 
@@ -187,14 +206,12 @@ export class LocalMediaBridge {
 
   private async dispatch(requestId: number, requestJson: string): Promise<void> {
     const request = JSON.parse(requestJson) as Request;
-    hilog.info(DOMAIN, TAG, 'op=%{public}s', request.op);
     if (request.op === 'pick') {
       await this.doPick(
         requestId,
         request.kind === undefined ? 0 : request.kind,
         suffixesOf(request),
         request.maxSelect,
-        request.skipPersist === true,
       );
       return;
     }
@@ -206,8 +223,12 @@ export class LocalMediaBridge {
       reply(requestId, { status: 'ok', entries: entries, failed: failed });
       return;
     }
+    if (request.op === 'fdBatch') {
+      await this.openScanBatch(requestId, request.uris ?? []);
+      return;
+    }
     if (request.op === 'fd') {
-      reply(requestId, { status: 'ok', path: this.pool.acquire(request.uri === undefined ? '' : request.uri) });
+      reply(requestId, { status: 'ok', path: await this.pool.acquire(request.uri === undefined ? '' : request.uri) });
       return;
     }
     if (request.op === 'credential-encrypt' || request.op === 'credential-decrypt') {
@@ -227,6 +248,41 @@ export class LocalMediaBridge {
       return;
     }
     reply(requestId, { status: 'failed', code: 'unknown_op', message: `Unknown op: ${request.op}` });
+  }
+
+  private async openForScan(uri: string): Promise<fileIo.File | undefined> {
+    try {
+      return await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  private async openScanBatch(requestId: number, uris: string[]): Promise<void> {
+    if (uris.length === 0 || uris.length > FD_BATCH_SIZE) {
+      reply(requestId, { status: 'failed', message: 'Invalid scan batch size' });
+      return;
+    }
+    // Keep positions stable even if one provider rejects an individual URI.
+    const tasks: Promise<fileIo.File | undefined>[] = [];
+    for (const uri of uris) {
+      tasks.push(this.openForScan(uri));
+    }
+    const files = await Promise.all(tasks);
+    try {
+      const fds: number[] = [];
+      for (const file of files) {
+        fds.push(file === undefined ? -1 : file.fd);
+      }
+      // StarMediaPickResult synchronously duplicates borrowed fds in Kotlin.
+      reply(requestId, { status: 'ok', fds: fds });
+    } finally {
+      for (const file of files) {
+        if (file !== undefined) {
+          void closeFile(file);
+        }
+      }
+    }
   }
 
   /** 通过系统保存选择器将应用内部已下载文件导出复制到外部指定位置。 */
@@ -465,7 +521,6 @@ export class LocalMediaBridge {
     kind: number,
     suffixes: string[],
     maxSelect?: number,
-    skipPersist: boolean = false,
   ): Promise<void> {
     if (!canIUse('SystemCapability.FileManagement.UserFileService')) {
       reply(requestId, { status: 'failed', message: 'Document picker is not supported on this device' });
@@ -488,10 +543,6 @@ export class LocalMediaBridge {
     if (uris.length === 0) {
       reply(requestId, { status: 'cancelled' });
       return;
-    }
-    if (!skipPersist) {
-      const persisted = await this.persist(uris);
-      hilog.info(DOMAIN, TAG, 'grants persisted=%{public}s', `${persisted}`);
     }
     reply(requestId, { status: 'selected', paths: uris });
   }
@@ -527,7 +578,7 @@ export class LocalMediaBridge {
       return true;
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'persistPermission failed: %{public}s', describeError(error as Error));
-      // The picker may already have persisted this selection. Verify the actual persistent
+      // A previous import may already have persisted this selection. Verify the actual persistent
       // grants instead of mistaking a duplicate persist failure for revoked access.
       try {
         const persisted = await fileShare.checkPersistentPermission(policies);
@@ -572,7 +623,7 @@ export class LocalMediaBridge {
         continue;
       }
       try {
-        fileIo.statSync(uri);
+        await fileIo.stat(uri);
       } catch (error) {
         missing.push(uri);
       }
@@ -589,8 +640,9 @@ export class LocalMediaBridge {
         const info = await fileIo.stat(uri);
         if (info.isDirectory()) {
           await this.expandFolder(uri, entries, seen, failed, suffixes);
-        } else {
-          await this.addEntry(uri, entries, seen, failed);
+        } else if (!seen.has(uri)) {
+          seen.add(uri);
+          entries.push({ uri: uri, name: sourceName(uri), size: info.size, mtime: info.mtime });
         }
       } catch (error) {
         hilog.error(DOMAIN, TAG, 'expand failed for %{public}s: %{public}s', uri, describeError(error as Error));
@@ -681,26 +733,6 @@ export class LocalMediaBridge {
       if (entry !== undefined) {
         entries.push(entry);
       }
-    }
-  }
-
-  private async addEntry(uri: string, entries: Entry[], seen: Set<string>, failed: string[]): Promise<void> {
-    if (seen.has(uri)) {
-      return;
-    }
-    seen.add(uri);
-    try {
-      const info = await fileIo.stat(uri);
-      const entry: Entry = {
-        uri: uri,
-        name: sourceName(uri),
-        size: info.size,
-        mtime: info.mtime,
-      };
-      entries.push(entry);
-    } catch (error) {
-      hilog.error(DOMAIN, TAG, 'stat failed for %{public}s: %{public}s', uri, describeError(error as Error));
-      failed.push(uri);
     }
   }
 }

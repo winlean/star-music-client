@@ -8,15 +8,18 @@ export interface LocalMediaBridge {
   handle(requestId: number, requestJson: string): void;
 }
 
-/** 系统能力与播控通道：Kotlin 发单向 JSON 命令，ArkTS 执行。 */
+/** 系统能力与播控通道：曲目信息走 JSON，进度直接传数值和布尔值。 */
 export interface SystemBridge {
   handle(commandJson: string): void;
+  handlePlayback(positionMs: number, playing: boolean, speed: number): void;
 }
 
 /** 华为 IAP 支付通道：Kotlin 发 JSON 请求，ArkTS 处理后再用 StarIapResult 应答。 */
 export interface IapBridge {
   handle(requestId: number, requestJson: string): void;
 }
+
+export declare function StarDetachBridge(bridge: object): void;
 
 export declare function MainArkUIViewController(): object | null;
 

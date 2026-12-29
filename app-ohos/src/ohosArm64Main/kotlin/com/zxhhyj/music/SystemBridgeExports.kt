@@ -15,8 +15,8 @@ import kotlin.experimental.ExperimentalNativeApi
  * C exports of the system and AVSession channel; must live in the app-ohos root module.
  */
 @CName("StarSystemBridgeReady")
-fun starSystemBridgeReady(invoker: COpaquePointer?) {
-    attachSystemBridge(invoker)
+fun starSystemBridgeReady(invoker: COpaquePointer?, playback: COpaquePointer?) {
+    attachSystemBridge(invoker, playback)
 }
 
 @CName("StarMediaSessionCommand")

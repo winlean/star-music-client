@@ -17,7 +17,7 @@ import kotlin.experimental.ExperimentalNativeApi
  * root module's @CName declarations end up in libkn_api.h and in libkn.so's dynamic symbols.
  */
 
-/** ArkTS 侧注册入口；把 C++ 提供的 `void(int requestId, const char* request)` 指针交给 Kotlin。 */
+/** ArkTS 侧注册入口；把 C++ 提供的 `int32_t(int32_t requestId, const int8_t* request, int32_t size)` 指针交给 Kotlin。 */
 @CName("StarMediaBridgeReady")
 fun starMediaBridgeReady(invoker: COpaquePointer?) {
     attachLocalMediaPicker(invoker)

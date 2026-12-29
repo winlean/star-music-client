@@ -4,15 +4,11 @@ package com.zxhhyj.music.platform
 
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
+import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.convert
 import kotlinx.cinterop.invoke
-import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import platform.posix.memcpy
 import kotlin.concurrent.Volatile
 
 @Serializable
@@ -54,11 +49,11 @@ object OhosSystemBridge {
 
     private const val MAX_PENDING_COMMANDS = 16
     private val pendingCommands = ArrayDeque<String>()
-    private var pendingPlayback: String? = null
+    private val playback = PlaybackBridgeState()
     private var pendingExternalUri: String? = null
 
-    @Volatile
-    private var invoker: kotlinx.cinterop.CPointer<CFunction<(kotlinx.cinterop.CPointer<ByteVar>?) -> Unit>>? = null
+    private var invoker: CPointer<CFunction<(CPointer<ByteVar>?, Int) -> Int>>? = null
+    private var progressInvoker: CPointer<CFunction<(Long, Int, Double) -> Int>>? = null
 
     /** 由 app 层运行时注册，接收系统播控中心 / 锁屏 / 耳机按键命令。 */
     @Volatile
@@ -89,53 +84,56 @@ object OhosSystemBridge {
         }
     }
 
-    fun attach(pointer: COpaquePointer?) {
-        val next = pointer?.reinterpret<CFunction<(kotlinx.cinterop.CPointer<ByteVar>?) -> Unit>>()
-        invoker = next
-        if (next != null) {
-            mainScope.launch {
-                while (pendingCommands.isNotEmpty()) {
-                    dispatchPayload(next, pendingCommands.removeFirst())
-                }
-                val playback = pendingPlayback
-                pendingPlayback = null
-                if (playback != null) {
-                    dispatchPayload(next, playback)
-                }
-            }
-        }
+    fun attach(pointer: COpaquePointer?, progress: COpaquePointer?) {
+        invoker = pointer?.reinterpret()
+        progressInvoker = progress?.reinterpret()
+        playback.resetReceiver()
+        if (pointer == null) return
+        while (pendingCommands.isNotEmpty()) dispatchPayload(pendingCommands.removeFirst())
+        playback.latest?.let(::publishPlayback)
     }
 
     internal fun send(command: OhosSystemCommand) {
         val payload = json.encodeToString(command)
         mainScope.launch {
-            val submit = invoker
-            if (submit == null) {
-                if (command.op == "updatePlayback") {
-                    pendingPlayback = payload
-                } else {
-                    if (pendingCommands.size >= MAX_PENDING_COMMANDS) pendingCommands.removeFirst()
-                    pendingCommands.addLast(payload)
-                }
-                return@launch
+            if (invoker == null) {
+                if (pendingCommands.size >= MAX_PENDING_COMMANDS) pendingCommands.removeFirst()
+                pendingCommands.addLast(payload)
+            } else {
+                dispatchPayload(payload)
             }
-            dispatchPayload(submit, payload)
         }
     }
 
-    private fun dispatchPayload(
-        submit: kotlinx.cinterop.CPointer<CFunction<(kotlinx.cinterop.CPointer<ByteVar>?) -> Unit>>,
-        payload: String,
-    ) {
-        val bytes = payload.encodeToByteArray()
-        val terminated = ByteArray(bytes.size + 1).also { bytes.copyInto(it) }
-        memScoped {
-            val buffer = allocArray<ByteVar>(terminated.size)
-            terminated.usePinned { pinned ->
-                memcpy(buffer, pinned.addressOf(0), terminated.size.convert())
-            }
-            submit(buffer)
+    private fun dispatchPayload(payload: String): Boolean {
+        val submit = invoker ?: return false
+        return payload.withBridgeBytes { bytes, size -> submit(bytes, size) }
+    }
+
+    private fun publishPlayback(update: BridgePlayback) {
+        playback.publish(update, ::sendSnapshot) { state ->
+            val submit = progressInvoker ?: return@publish false
+            submit(state.positionMs, if (state.playing) 1 else 0, state.speed.toDouble()) != 0
         }
+    }
+
+    private fun sendSnapshot(state: BridgePlayback): Boolean {
+        if (invoker == null) return false
+        val track = state.track
+        val command = OhosSystemCommand(
+            op = "updatePlayback",
+            hasSong = track != null,
+            assetId = track?.assetId,
+            title = track?.title,
+            artist = track?.artist,
+            album = track?.album,
+            coverUrl = track?.coverUrl,
+            durationMs = track?.durationMs,
+            positionMs = state.positionMs,
+            playing = state.playing,
+            speed = state.speed,
+        )
+        return dispatchPayload(json.encodeToString(command))
     }
 
     fun updatePlayback(
@@ -150,21 +148,12 @@ object OhosSystemBridge {
         playing: Boolean = false,
         speed: Float = 1.0f,
     ) {
-        send(
-            OhosSystemCommand(
-                op = "updatePlayback",
-                hasSong = hasSong,
-                assetId = assetId,
-                title = title,
-                artist = artist,
-                album = album,
-                coverUrl = coverUrl,
-                durationMs = durationMs.coerceAtLeast(0L),
-                positionMs = positionMs.coerceAtLeast(0L),
-                playing = playing,
-                speed = speed.takeIf { it.isFinite() && it > 0f } ?: 1.0f,
-            ),
+        val track = if (hasSong) BridgeTrack(assetId, title, artist, album, coverUrl, durationMs.coerceAtLeast(0L)) else null
+        val state = BridgePlayback(
+            track, positionMs.coerceAtLeast(0L), playing,
+            speed.takeIf { it.isFinite() && it > 0f } ?: 1.0f,
         )
+        mainScope.launch { publishPlayback(state) }
     }
 
     fun dispatchMediaCommand(action: String, positionMs: Long) {
@@ -174,9 +163,8 @@ object OhosSystemBridge {
     }
 }
 
-/** ArkTS 注册系统桥入口：参数是 C++ 提供的 `void(const char* commandJson)` 函数指针。 */
-fun attachSystemBridge(invoker: COpaquePointer?) {
-    OhosSystemBridge.attach(invoker)
+fun attachSystemBridge(invoker: COpaquePointer?, progress: COpaquePointer?) {
+    OhosSystemBridge.attach(invoker, progress)
 }
 
 /** ArkTS 投递 AVSession 播控命令。 */

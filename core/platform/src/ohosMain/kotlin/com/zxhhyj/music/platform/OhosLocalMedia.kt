@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.zxhhyj.music.platform
 
 import com.zxhhyj.sae.domain.playback.PlaybackFormats
@@ -6,6 +8,8 @@ import com.zxhhyj.sae.platform.LocalUriEntry
 import com.zxhhyj.sae.platform.LocalUriExpansion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import platform.posix.close
+import platform.posix.dup
 
 /**
  * 本地媒体在鸿蒙侧的落地：把 [LocalUriAccess] 与选择器都转成 ArkTS 请求。
@@ -14,11 +18,12 @@ import kotlinx.serialization.json.Json
  * ArkTS owns the system picker, the URI grants, and opening a URI into a readable path.
  */
 internal object OhosLocalMedia : LocalUriAccess {
-    private const val OP_PICK = "pick"
+    private const val PICK_TIMEOUT_MS = 15 * 60_000L
     private const val OP_PERSIST = "persist"
     private const val OP_ACTIVATE = "activate"
     private const val OP_EXPAND = "expand"
     private const val OP_FD = "fd"
+    private const val OP_FD_BATCH = "fdBatch"
 
     private const val STATUS_OK = "ok"
     private const val STATUS_SELECTED = "selected"
@@ -40,6 +45,7 @@ internal object OhosLocalMedia : LocalUriAccess {
                 PickRequest.serializer(),
                 PickRequest(kind = kind.toNativeKind(), suffixes = PlaybackFormats.supportedSuffixes),
             ),
+            timeoutMs = PICK_TIMEOUT_MS,
         )
 
     /** 云盘上传专用：单选音频文件且不持久化到本地曲库根。 */
@@ -51,9 +57,9 @@ internal object OhosLocalMedia : LocalUriAccess {
                     kind = KIND_FILES,
                     suffixes = suffixes,
                     maxSelect = 1,
-                    skipPersist = true,
                 ),
             ),
+            timeoutMs = PICK_TIMEOUT_MS,
         )
 
     override suspend fun persist(uris: List<String>): Boolean =
@@ -73,6 +79,7 @@ internal object OhosLocalMedia : LocalUriAccess {
                 UrisRequest.serializer(),
                 UrisRequest(op = OP_EXPAND, uris = uris, suffixes = PlaybackFormats.supportedSuffixes),
             ),
+            timeoutMs = 5 * 60_000L,
         )?.takeIf { it.status == STATUS_OK } ?: return LocalUriExpansion(failed = uris)
         return LocalUriExpansion(
             entries = reply.entries.map { LocalUriEntry(uri = it.uri, name = it.name, sizeBytes = it.size, modifiedAtMs = it.mtime) },
@@ -85,8 +92,25 @@ internal object OhosLocalMedia : LocalUriAccess {
             ?.takeIf { it.status == STATUS_OK }
             ?.path
 
-    private suspend fun request(payload: String): BridgeReply? =
-        OhosMediaBridge.call(payload)?.let { raw ->
+    override suspend fun withOpenPaths(
+        uris: List<String>,
+        read: suspend (Int, List<String?>) -> Unit,
+    ) = withScanFileBatches(
+        uris = uris,
+        open = { batch, retain ->
+            val request = json.encodeToString(UrisRequest.serializer(), UrisRequest(OP_FD_BATCH, batch))
+            OhosMediaBridge.call(request) { raw ->
+                val reply = json.decodeFromString(BridgeReply.serializer(), raw)
+                if (reply.status == STATUS_OK) retain(reply.fds)
+            } != null
+        },
+        duplicate = { dup(it) },
+        release = { close(it) },
+        read = read,
+    )
+
+    private suspend fun request(payload: String, timeoutMs: Long = 60_000L): BridgeReply? =
+        OhosMediaBridge.call(payload, timeoutMs)?.let { raw ->
             runCatching { json.decodeFromString(BridgeReply.serializer(), raw) }.getOrNull()
         }
 
@@ -105,7 +129,6 @@ internal data class PickRequest(
     val kind: Int,
     val suffixes: List<String> = emptyList(),
     val maxSelect: Int? = null,
-    val skipPersist: Boolean = false,
 )
 
 @Serializable
@@ -130,6 +153,7 @@ internal data class BridgeEntry(
 internal data class BridgeReply(
     val status: String = "failed",
     val paths: List<String> = emptyList(),
+    val fds: List<Int> = emptyList(),
     val entries: List<BridgeEntry> = emptyList(),
     val missing: List<String>? = null,
     val failed: List<String> = emptyList(),

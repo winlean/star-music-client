@@ -7,7 +7,7 @@ import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { StarFlushPendingWrites, StarMediaSessionCommand } from 'libentry.so';
+import { StarDetachBridge, StarFlushPendingWrites, StarMediaSessionCommand } from 'libentry.so';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'StarMusicSystem';
@@ -48,6 +48,8 @@ export class SystemBridge {
   private lastMetadata: avSession.AVMetadata | undefined = undefined;
   private lastMediaImage: image.PixelMap | undefined = undefined;
   private coverVersion: number = 0;
+  private currentTrack: SystemCommand | undefined = undefined;
+  private pendingProgress: SystemCommand | undefined = undefined;
   private playbackQueue: Promise<void> = Promise.resolve();
   private keepScreenOnQueue: Promise<void> = Promise.resolve();
   private mainWindow: window.Window | undefined = undefined;
@@ -98,6 +100,8 @@ export class SystemBridge {
         void this.exitApp();
         break;
       case 'updatePlayback':
+        this.currentTrack = command.hasSong ? command : undefined;
+        this.pendingProgress = undefined;
         this.enqueuePlayback(command);
         break;
       default:
@@ -110,6 +114,9 @@ export class SystemBridge {
       return;
     }
     this.destroyed = true;
+    StarDetachBridge(this);
+    this.currentTrack = undefined;
+    this.pendingProgress = undefined;
     this.coverVersion++;
     await this.playbackQueue;
     await this.stopBackgroundTask();
@@ -269,9 +276,34 @@ export class SystemBridge {
     return this.sessionPromise;
   }
 
+  // Coalesce adjacent progress ticks only. Track, pause and speed changes are ordering barriers.
+  handlePlayback(positionMs: number, playing: boolean, speed: number): void {
+    const track = this.currentTrack;
+    if (this.destroyed || !track) {
+      return;
+    }
+    const pending = this.pendingProgress;
+    if (pending && pending.playing === playing && pending.speed === speed) {
+      pending.positionMs = positionMs;
+      return;
+    }
+    const state: SystemCommand = {
+      hasSong: true, assetId: track.assetId, title: track.title, artist: track.artist,
+      album: track.album, coverUrl: track.coverUrl, durationMs: track.durationMs,
+      positionMs: positionMs, playing: playing, speed: speed,
+    };
+    this.pendingProgress = state;
+    this.enqueuePlayback(state);
+  }
+
   private enqueuePlayback(command: SystemCommand): void {
     this.playbackQueue = this.playbackQueue
-      .then(() => this.updatePlayback(command))
+      .then(() => {
+        if (this.pendingProgress === command) {
+          this.pendingProgress = undefined;
+        }
+        return this.updatePlayback(command);
+      })
       .catch((error: object) => {
         hilog.warn(DOMAIN, TAG, 'Queued updatePlayback failed: %{public}s', JSON.stringify(error));
       });
@@ -446,7 +478,7 @@ export class SystemBridge {
         }
         source = image.createImageSource(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       } else {
-        file = fileIo.openSync(coverUrl, fileIo.OpenMode.READ_ONLY);
+        file = await fileIo.open(coverUrl, fileIo.OpenMode.READ_ONLY);
         source = image.createImageSource(file.fd);
       }
       const info = await source.getImageInfo();
@@ -466,7 +498,7 @@ export class SystemBridge {
         void source.release().catch(() => { /* ignore */ });
       }
       if (file) {
-        try { fileIo.closeSync(file); } catch (_err) { /* ignore */ }
+        try { await fileIo.close(file); } catch (_err) { /* ignore */ }
       }
     }
   }

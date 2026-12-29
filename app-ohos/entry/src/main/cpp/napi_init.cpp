@@ -9,68 +9,118 @@
 // 4. StarMediaBridge / StarMediaPickResult 组成 Kotlin ←→ ArkTS 的本地媒体选择通道：
 //    ArkTS 注册 bridge 对象 → Kotlin 通过 StarMediaRequestPick 请求选择 → ArkTS 用结果回调答复。
 #include "napi/native_api.h"
+#define LOG_DOMAIN 0x0001
+#define LOG_TAG "StarMusicNAPI"
 #include "hilog/log.h"
 #include "libkn_api.h"
 
 #include <cstdint>
 #include <vector>
 
-#define LOG_TAG "StarMusicNAPI"
 
-static napi_env g_mediaBridgeEnv = nullptr;
-static napi_ref g_mediaBridgeRef = nullptr;
-static napi_env g_systemBridgeEnv = nullptr;
-static napi_ref g_systemBridgeRef = nullptr;
-static napi_env g_iapBridgeEnv = nullptr;
-static napi_ref g_iapBridgeRef = nullptr;
+// All bridge registrations, calls and callbacks run on the ArkUI JS thread.
+// References belong to the registering environment, never a background worker.
+struct Bridge {
+    napi_env env = nullptr;
+    napi_ref receiver = nullptr;
+    napi_ref handle = nullptr;
+    napi_ref playback = nullptr;
 
-// Kotlin 经由 StarSystemBridgeReady 拿到的函数指针，发出系统能力/AVSession 更新 JSON。
-static void StarSystemInvoke(const char *command) {
-    napi_env env = g_systemBridgeEnv;
-    if (env == nullptr || g_systemBridgeRef == nullptr) {
-        return;
+    void clear() {
+        if (playback) napi_delete_reference(env, playback);
+        if (handle) napi_delete_reference(env, handle);
+        if (receiver) napi_delete_reference(env, receiver);
+        receiver = handle = playback = nullptr;
+        env = nullptr;
     }
-    napi_value bridge = nullptr;
-    if (napi_get_reference_value(env, g_systemBridgeRef, &bridge) != napi_ok || bridge == nullptr) {
-        return;
+
+    bool owns(napi_env caller, napi_value object) const {
+        napi_value current = nullptr;
+        bool same = false;
+        return env == caller && receiver &&
+            napi_get_reference_value(env, receiver, &current) == napi_ok &&
+            napi_strict_equals(env, current, object, &same) == napi_ok && same;
     }
-    napi_value handle = nullptr;
-    if (napi_get_named_property(env, bridge, "handle", &handle) != napi_ok || handle == nullptr) {
-        return;
+
+    bool bindMethod(napi_value object, const char *name, napi_ref *ref) {
+        napi_value method = nullptr;
+        napi_valuetype type = napi_undefined;
+        return napi_get_named_property(env, object, name, &method) == napi_ok &&
+            napi_typeof(env, method, &type) == napi_ok && type == napi_function &&
+            napi_create_reference(env, method, 1, ref) == napi_ok;
     }
-    napi_value arg = nullptr;
-    napi_create_string_utf8(env, command == nullptr ? "" : command, NAPI_AUTO_LENGTH, &arg);
-    napi_value ignored = nullptr;
-    if (napi_call_function(env, bridge, handle, 1, &arg, &ignored) != napi_ok) {
-        bool pending = false;
-        if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
-            napi_value error = nullptr;
-            napi_get_and_clear_last_exception(env, &error);
+
+    bool bind(napi_env caller, napi_callback_info info, bool system = false) {
+        size_t argc = 1;
+        napi_value object = nullptr;
+        if ((env && env != caller) || napi_get_cb_info(caller, info, &argc, &object, nullptr, nullptr) != napi_ok ||
+            !argc || owns(caller, object)) return false;
+        Bridge next;
+        next.env = caller;
+        if (napi_create_reference(caller, object, 1, &next.receiver) != napi_ok ||
+            !next.bindMethod(object, "handle", &next.handle) ||
+            (system && !next.bindMethod(object, "handlePlayback", &next.playback))) {
+            next.clear();
+            napi_throw_type_error(caller, nullptr, "Invalid Star Music bridge");
+            return false;
         }
+        clear();
+        *this = next;
+        return true;
     }
+
+    template<class BuildArgs>
+    int32_t call(napi_ref method, size_t argc, BuildArgs buildArgs) const {
+        if (!env || !method) return 0;
+        napi_env caller = env;
+        napi_handle_scope scope = nullptr;
+        if (napi_open_handle_scope(caller, &scope) != napi_ok) return 0;
+        napi_value object = nullptr, fn = nullptr, result = nullptr, args[3] = {};
+        bool ok = napi_get_reference_value(caller, receiver, &object) == napi_ok &&
+            napi_get_reference_value(caller, method, &fn) == napi_ok &&
+            buildArgs(caller, args) &&
+            napi_call_function(caller, object, fn, argc, args, &result) == napi_ok;
+        if (!ok) {
+            bool pending = false;
+            if (napi_is_exception_pending(caller, &pending) == napi_ok && pending) {
+                napi_get_and_clear_last_exception(caller, &result);
+            }
+            OH_LOG_WARN(LOG_APP, "Unable to dispatch bridge call");
+        }
+        napi_close_handle_scope(caller, scope);
+        return ok ? 1 : 0;
+    }
+
+    int32_t request(int32_t id, const int8_t *json, int32_t size) const {
+        return call(handle, 2, [=](napi_env e, napi_value *args) {
+            return napi_create_int32(e, id, &args[0]) == napi_ok &&
+                napi_create_string_utf8(e, reinterpret_cast<const char *>(json), size, &args[1]) == napi_ok;
+        });
+    }
+};
+
+static Bridge media, systemBridge, iap;
+
+// Pinned Kotlin bytes are borrowed only until the synchronous N-API call returns.
+static int32_t StarSystemInvoke(const int8_t *json, int32_t size) {
+    return systemBridge.call(systemBridge.handle, 1, [=](napi_env e, napi_value *args) {
+        return napi_create_string_utf8(e, reinterpret_cast<const char *>(json), size, &args[0]) == napi_ok;
+    });
 }
 
-// ArkTS: StarSystemBridge(bridge) —— 注册系统能力与 AVSession 桥接对象。
+static int32_t StarPlaybackInvoke(int64_t position, int32_t playing, double speed) {
+    return systemBridge.call(systemBridge.playback, 3, [=](napi_env e, napi_value *args) {
+        return napi_create_int64(e, position, &args[0]) == napi_ok &&
+            napi_get_boolean(e, playing != 0, &args[1]) == napi_ok &&
+            napi_create_double(e, speed, &args[2]) == napi_ok;
+    });
+}
+
 static napi_value StarSystemBridgeJs(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value arg = nullptr;
-    if (napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok || argc < 1 || arg == nullptr) {
-        return nullptr;
+    if (systemBridge.bind(env, info, true)) {
+        StarSystemBridgeReady(reinterpret_cast<void *>(&StarSystemInvoke),
+                              reinterpret_cast<void *>(&StarPlaybackInvoke));
     }
-    napi_valuetype type = napi_undefined;
-    if (napi_typeof(env, arg, &type) != napi_ok || type != napi_object) {
-        return nullptr;
-    }
-    if (g_systemBridgeRef != nullptr) {
-        napi_delete_reference(env, g_systemBridgeRef);
-        g_systemBridgeRef = nullptr;
-    }
-    if (napi_create_reference(env, arg, 1, &g_systemBridgeRef) != napi_ok) {
-        g_systemBridgeRef = nullptr;
-        return nullptr;
-    }
-    g_systemBridgeEnv = env;
-    StarSystemBridgeReady(reinterpret_cast<void *>(&StarSystemInvoke));
     return nullptr;
 }
 
@@ -122,62 +172,42 @@ static napi_value StarOpenExternalUriJs(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-// Kotlin 经由 StarMediaBridgeReady 拿到的这个函数指针发出请求：request 是 JSON（op + 参数）。
-static void StarMediaRequestPick(int32_t requestId, const char *request) {
-    napi_env env = g_mediaBridgeEnv;
-    if (env == nullptr || g_mediaBridgeRef == nullptr) {
-        return;
-    }
-    napi_value bridge = nullptr;
-    if (napi_get_reference_value(env, g_mediaBridgeRef, &bridge) != napi_ok || bridge == nullptr) {
-        return;
-    }
-    napi_value handle = nullptr;
-    if (napi_get_named_property(env, bridge, "handle", &handle) != napi_ok || handle == nullptr) {
-        StarMediaPickResult(requestId, "{\"status\":\"failed\",\"message\":\"The local media bridge has no handle entry\"}");
-        return;
-    }
-    napi_value args[2] = {nullptr, nullptr};
-    napi_create_int32(env, requestId, &args[0]);
-    napi_create_string_utf8(env, request == nullptr ? "" : request, NAPI_AUTO_LENGTH, &args[1]);
-    napi_value ignored = nullptr;
-    napi_status status = napi_call_function(env, bridge, handle, 2, args, &ignored);
-    if (status == napi_ok) {
-        return;
-    }
-    bool pending = false;
-    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
-        napi_value error = nullptr;
-        napi_get_and_clear_last_exception(env, &error);
-    }
-    StarMediaPickResult(requestId, "{\"status\":\"failed\",\"message\":\"Unable to reach the local media bridge\"}");
+static int32_t StarMediaRequestPick(int32_t id, const int8_t *json, int32_t size) {
+    return media.request(id, json, size);
 }
 
-// ArkTS: StarMediaBridge(bridge) —— 保存可回调的对象，并把调用入口交给 Kotlin。
 static napi_value StarMediaBridgeJs(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value arg = nullptr;
-    if (napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok || argc < 1 || arg == nullptr) {
-        return nullptr;
-    }
-    napi_valuetype type = napi_undefined;
-    if (napi_typeof(env, arg, &type) != napi_ok || type != napi_object) {
-        return nullptr;
-    }
-    if (g_mediaBridgeRef != nullptr) {
-        napi_delete_reference(env, g_mediaBridgeRef);
-        g_mediaBridgeRef = nullptr;
-    }
-    if (napi_create_reference(env, arg, 1, &g_mediaBridgeRef) != napi_ok) {
-        g_mediaBridgeRef = nullptr;
-        return nullptr;
-    }
-    g_mediaBridgeEnv = env;
-    StarMediaBridgeReady(reinterpret_cast<void *>(&StarMediaRequestPick));
+    if (media.bind(env, info)) StarMediaBridgeReady(reinterpret_cast<void *>(&StarMediaRequestPick));
     return nullptr;
 }
 
-// ArkTS: StarMediaPickResult(requestId, payloadJson) —— 把选择结果交回 Kotlin。
+static int32_t StarIapInvoke(int32_t id, const int8_t *json, int32_t size) {
+    return iap.request(id, json, size);
+}
+
+static napi_value StarIapBridgeJs(napi_env env, napi_callback_info info) {
+    if (iap.bind(env, info)) StarIapBridgeReady(reinterpret_cast<void *>(&StarIapInvoke));
+    return nullptr;
+}
+
+// A disappearing page must never detach its replacement.
+static napi_value StarDetachBridgeJs(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value object = nullptr;
+    if (napi_get_cb_info(env, info, &argc, &object, nullptr, nullptr) != napi_ok || !argc) return nullptr;
+    if (media.owns(env, object)) {
+        media.clear();
+        StarMediaBridgeReady(nullptr);
+    } else if (iap.owns(env, object)) {
+        iap.clear();
+        StarIapBridgeReady(nullptr);
+    } else if (systemBridge.owns(env, object)) {
+        systemBridge.clear();
+        StarSystemBridgeReady(nullptr, nullptr);
+    }
+    return nullptr;
+}
+
 static napi_value StarMediaPickResultJs(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr, nullptr};
@@ -197,58 +227,6 @@ static napi_value StarMediaPickResultJs(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     StarMediaPickResult(requestId, payload.data());
-    return nullptr;
-}
-
-static void StarIapInvoke(int32_t requestId, const char *request) {
-    napi_env env = g_iapBridgeEnv;
-    if (env == nullptr || g_iapBridgeRef == nullptr) {
-        return;
-    }
-    napi_value bridge = nullptr;
-    if (napi_get_reference_value(env, g_iapBridgeRef, &bridge) != napi_ok || bridge == nullptr) {
-        return;
-    }
-    napi_value handle = nullptr;
-    if (napi_get_named_property(env, bridge, "handle", &handle) != napi_ok || handle == nullptr) {
-        StarIapResult(requestId, "{\"status\":\"failed\",\"message\":\"The IAP bridge has no handle entry\"}");
-        return;
-    }
-    napi_value args[2] = {nullptr, nullptr};
-    napi_create_int32(env, requestId, &args[0]);
-    napi_create_string_utf8(env, request == nullptr ? "" : request, NAPI_AUTO_LENGTH, &args[1]);
-    napi_value ignored = nullptr;
-    if (napi_call_function(env, bridge, handle, 2, args, &ignored) == napi_ok) {
-        return;
-    }
-    bool pending = false;
-    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
-        napi_value error = nullptr;
-        napi_get_and_clear_last_exception(env, &error);
-    }
-    StarIapResult(requestId, "{\"status\":\"failed\",\"message\":\"Unable to reach the IAP bridge\"}");
-}
-
-static napi_value StarIapBridgeJs(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value arg = nullptr;
-    if (napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok || argc < 1 || arg == nullptr) {
-        return nullptr;
-    }
-    napi_valuetype type = napi_undefined;
-    if (napi_typeof(env, arg, &type) != napi_ok || type != napi_object) {
-        return nullptr;
-    }
-    if (g_iapBridgeRef != nullptr) {
-        napi_delete_reference(env, g_iapBridgeRef);
-        g_iapBridgeRef = nullptr;
-    }
-    if (napi_create_reference(env, arg, 1, &g_iapBridgeRef) != napi_ok) {
-        g_iapBridgeRef = nullptr;
-        return nullptr;
-    }
-    g_iapBridgeEnv = env;
-    StarIapBridgeReady(reinterpret_cast<void *>(&StarIapInvoke));
     return nullptr;
 }
 
@@ -287,6 +265,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
             {"MainArkUIViewController", nullptr, MainArkUIViewControllerJs, nullptr, nullptr, nullptr,
              napi_default, nullptr},
+            {"StarDetachBridge", nullptr, StarDetachBridgeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarMediaBridge", nullptr, StarMediaBridgeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarMediaPickResult", nullptr, StarMediaPickResultJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarSystemBridge", nullptr, StarSystemBridgeJs, nullptr, nullptr, nullptr, napi_default, nullptr},

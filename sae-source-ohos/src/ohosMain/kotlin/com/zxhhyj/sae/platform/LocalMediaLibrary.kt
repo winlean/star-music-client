@@ -89,9 +89,9 @@ class LocalMediaLibrary(
     }
 
     /** 只读取本次选择；显式导入的读取失败要让用户看到。 */
-    override suspend fun readImportSongs(paths: List<String>): List<SongBean> {
+    override suspend fun readImportSongs(paths: List<String>): List<SongBean> = withContext(Dispatchers.Default) {
         val uris = paths.map(::normalize).filter(String::isNotEmpty).distinct()
-        if (uris.isEmpty()) return emptyList()
+        if (uris.isEmpty()) return@withContext emptyList()
         // A new selection may renew a root that was previously revoked in this process.
         restoreGrants(uris, force = true)
         val expansion = access.expand(uris)
@@ -103,7 +103,7 @@ class LocalMediaLibrary(
                     ?: "The selected location contains no readable audio files",
             )
         }
-        return withContext(Dispatchers.Default) { readSongs(entries, explicit = true) }
+        readSongs(entries, explicit = true)
     }
 
     /** 保存这次的根（文件或文件夹 URI）；撤销只移除本次新增的根，绝不碰用户的文件。 */
@@ -120,7 +120,7 @@ class LocalMediaLibrary(
     }
 
     override suspend fun readSong(path: String, id: Long?): SongBean? = withContext(Dispatchers.Default) {
-        readSongOrNull(normalize(path), id, restoreSavedGrant = true)
+        readSongOrNull(normalize(path), id)
     }
 
     /**
@@ -168,10 +168,6 @@ class LocalMediaLibrary(
         fullRescan: Boolean = true,
     ): List<SongBean> {
         if (entries.isEmpty()) return emptyList()
-        // 并发前先拍快照，避免多个工作协程重复读 rootsFile 或并发读写可变 Map。
-        val savedRoots = readRoots()
-        val sizeByUri = knownSizes.toMap()
-        val modifiedByUri = knownModified.toMap()
         val results = arrayOfNulls<SongBean>(entries.size)
         val pendingIndices = ArrayList<Int>(entries.size)
         for (index in entries.indices) {
@@ -188,36 +184,25 @@ class LocalMediaLibrary(
         if (pendingIndices.isEmpty()) {
             return results.filterNotNull()
         }
-        val workerCount = OHOS_SCAN_PARALLELISM.coerceAtMost(pendingIndices.size)
-        val lock = Mutex()
-        var nextCursor = 0
-        coroutineScope {
-            List(workerCount) {
-                async(Dispatchers.Default) {
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val index = lock.withLock {
-                            if (nextCursor >= pendingIndices.size) -1 else pendingIndices[nextCursor++]
-                        }
-                        if (index < 0) break
-                        val entry = entries[index]
-                        val song = readSongOrNull(
-                            uri = entry.uri,
-                            id = null,
-                            restoreSavedGrant = false,
-                            savedRoots = savedRoots,
-                            sizeByUri = sizeByUri,
-                            modifiedByUri = modifiedByUri,
-                        )
-                        if (song == null && explicit) {
-                            throw IOException("Unable to read audio metadata: ${entry.name}")
-                        }
-                        if (song != null) {
-                            lock.withLock { results[index] = song }
+        // All readers finish before the batch closes. Each worker writes distinct result slots.
+        access.withOpenPaths(pendingIndices.map { entries[it].uri }) { offset, paths ->
+            coroutineScope {
+                val workers = OHOS_SCAN_PARALLELISM.coerceAtMost(paths.size)
+                List(workers) { worker ->
+                    async(Dispatchers.Default) {
+                        for (slot in worker until paths.size step workers) {
+                            currentCoroutineContext().ensureActive()
+                            val index = pendingIndices[offset + slot]
+                            val entry = entries[index]
+                            val song = paths[slot]?.let { readSongOrNull(entry.uri, null, entry, it) }
+                            if (song == null && explicit) {
+                                throw IOException("Unable to read audio metadata: ${entry.name}")
+                            }
+                            results[index] = song
                         }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
         return results.filterNotNull()
     }
@@ -239,17 +224,11 @@ class LocalMediaLibrary(
     private suspend fun readSongOrNull(
         uri: String,
         id: Long?,
-        restoreSavedGrant: Boolean = false,
-        savedRoots: List<String>? = null,
-        sizeByUri: Map<String, Long> = knownSizes,
-        modifiedByUri: Map<String, Long> = knownModified,
+        entry: LocalUriEntry? = null,
+        scanPath: String? = null,
     ): SongBean? {
         try {
-            val readablePath = (if (restoreSavedGrant) {
-                grants.openSavedPath(uri, savedRoots ?: readRoots())
-            } else {
-                access.openPath(uri)
-            }) ?: return null
+            val readablePath = scanPath ?: grants.openSavedPath(uri, readRoots()) ?: return null
             val name = displayPath(uri).substringAfterLast('/')
             val tags = metadataReader.read(MetadataInput(fileName = name, path = readablePath)) ?: return null
             return SongBean(
@@ -258,9 +237,9 @@ class LocalMediaLibrary(
                 artistName = tags.artist,
                 duration = tags.durationMs?.div(1000L),
                 data = uri,
-                dateModified = modifiedByUri[uri] ?: modificationTime(readablePath),
+                dateModified = entry?.modifiedAtMs ?: knownModified[uri] ?: modificationTime(readablePath),
                 songName = tags.title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.', name),
-                size = sizeByUri[uri] ?: readableFileSize(readablePath),
+                size = entry?.sizeBytes ?: knownSizes[uri] ?: readableFileSize(readablePath),
                 id = id,
                 bitrate = tags.bitrateKbps,
                 samplingRate = tags.sampleRateHz,
