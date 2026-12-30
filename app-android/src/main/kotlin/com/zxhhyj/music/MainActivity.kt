@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
             mediaLibrary.readSong(playFile.absolutePath, id = null)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }
         if (loaded != null) return loaded

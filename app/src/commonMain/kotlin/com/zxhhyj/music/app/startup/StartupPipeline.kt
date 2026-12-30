@@ -21,7 +21,7 @@ class StartupPipeline(private val steps: List<StartupStep>) {
                 onCompleted(step)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 onFailed(step, e)
                 if (step.name == SETTINGS) throw e
             }

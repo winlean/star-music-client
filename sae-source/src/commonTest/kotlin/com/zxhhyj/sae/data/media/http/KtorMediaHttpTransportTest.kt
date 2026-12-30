@@ -199,7 +199,7 @@ class KtorMediaHttpTransportTest {
                 null
             } catch (e: CancellationException) {
                 throw e
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 error
             }
             deferred.complete(thrown)

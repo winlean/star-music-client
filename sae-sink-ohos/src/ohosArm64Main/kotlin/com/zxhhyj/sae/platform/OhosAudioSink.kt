@@ -612,6 +612,9 @@ private class OhosAudioSink(
         }
     }
 
+    // 原生音频回调边界必须捕获所有 Throwable 并转为失败结果，避免异常跨越 C 回调栈帧。
+    // The native audio callback boundary must catch every Throwable and report failure; exceptions must not cross C callback frames.
+    @Suppress("level:noCatchThrowable")
     private fun fill(audioData: COpaquePointer, audioDataSize: Int): Int {
         activeCallbacks.fetchAndAdd(1)
         try {

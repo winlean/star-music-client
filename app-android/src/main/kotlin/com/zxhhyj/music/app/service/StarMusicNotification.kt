@@ -271,7 +271,7 @@ open class StarMusicNotification private constructor(
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Throwable) {
+    } catch (_: Exception) {
         null
     }
 

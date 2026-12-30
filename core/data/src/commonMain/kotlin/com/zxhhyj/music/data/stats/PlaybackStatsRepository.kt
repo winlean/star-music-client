@@ -45,7 +45,7 @@ object PlaybackStatsRepository {
                 loaded = true
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 PlatformLog.e("PlaybackStats", "preload failed", e)
             }
         }
@@ -61,7 +61,7 @@ object PlaybackStatsRepository {
                 store.append(record)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 PlatformLog.e("PlaybackStats", "append failed", e)
             }
         }
@@ -74,7 +74,7 @@ object PlaybackStatsRepository {
                 store.clear()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 PlatformLog.e("PlaybackStats", "clear failed", e)
             }
         }

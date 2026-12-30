@@ -187,7 +187,7 @@ class CloudTrackDownloader(
             target.finish(false)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             // Best-effort cleanup of failed download target.
         }
     }

@@ -602,7 +602,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                                     dataSource.releaseSource(lastSource)
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (_: Throwable) {
+                                } catch (_: Exception) {
                                 }
                             }
                         }
@@ -683,7 +683,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                 _pauseFlow.value = !intent.playing
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 fail(error)
             }
         }
@@ -736,7 +736,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     commands.trySend(Command.Failed(requestId, error))
                 } finally {
                     if (stream != null && activeStream === stream) activeStream = null
@@ -815,7 +815,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     commands.trySend(Command.Failed(requestId, error))
                 } finally {
                     if (registeredStream != null && activeStream === registeredStream) activeStream = null
@@ -897,7 +897,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                 activeFormat = loaded.track.decoder.format
                 liveReplayGainDb = loaded.track.decoder.replayGainDb
                 liveSource = loaded.track.decoder.sourceInfo
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 loaded.track.close()
                 throw error
             }
@@ -926,7 +926,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                 return true
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 fail(error)
                 return false
             }
@@ -986,7 +986,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                             levelMeter = levelMeter,
                             onFailure = { error -> commands.trySend(Command.SinkFailed(generation, error)) },
                         )
-                    } catch (error: Throwable) {
+                    } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         val activeSource = source
                         if (path.supportsCustomSampleRate && targetFormat.sampleRate != format.sampleRate && activeSource != null) {

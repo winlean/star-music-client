@@ -60,6 +60,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "star-music-client"
 
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
 include(":app")
 include(":app-android")
 include(":app-wasm")

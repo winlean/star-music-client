@@ -57,7 +57,7 @@ class FileMediaDataSource(
         } catch (error: Throwable) {
             try {
                 opened?.close()
-            } catch (closeError: Throwable) {
+            } catch (closeError: Exception) {
                 error.addSuppressed(closeError)
             }
             throw error

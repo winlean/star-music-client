@@ -35,6 +35,9 @@ class LocalMediaImportController(
         if (!mutex.tryLock()) return LocalMediaImportResult.Busy
         _busy.value = true
         var change: MediaImportRollback? = null
+        // 导入失败回滚必须尽力完成，不能因调用方取消留下半导入状态；此处置于显式失败分支，不属于 finally/catch 调用栈。
+        // The failed-import rollback must best-effort finish even if the caller is cancelled; it runs on an explicit failure branch outside a finally/catch stack.
+        @Suppress("level:nonCancellableCleanup")
         suspend fun failure(message: String): LocalMediaImportResult.Failure {
             val rollback = change
             change = null

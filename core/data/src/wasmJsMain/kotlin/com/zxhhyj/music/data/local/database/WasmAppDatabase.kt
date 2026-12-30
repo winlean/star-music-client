@@ -23,6 +23,9 @@ private class PersistentSqlJsConnection(
 ) : SQLiteConnection by connection, PersistentDatabaseConnection {
     private var savedRevision: Pair<Long, Long>? = null
 
+    // sql.js 持久化写回必须完成，不能因调用方取消留下半写快照，这是有意的非清理路径 NonCancellable。
+    // The sql.js persistence write must finish atomically even if the caller is cancelled; NonCancellable is intentional outside cleanup.
+    @Suppress("level:nonCancellableCleanup")
     override suspend fun persistIfChanged() {
         val revision = connection.prepareAsync(
             "SELECT total_changes(), (SELECT schema_version FROM pragma_schema_version)"

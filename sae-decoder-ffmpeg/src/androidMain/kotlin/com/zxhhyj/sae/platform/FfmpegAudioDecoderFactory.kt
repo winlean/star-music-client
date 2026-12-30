@@ -20,6 +20,9 @@ class FfmpegAudioDecoderFactory : Pcm16DecoderFactory {
 
     override fun open(localPath: String): Pcm16Decoder? = open(localPath, sampleRate = 44_100)
 
+    // 原生库缺失或 FFmpeg 打开失败时统一返回不可用，需兜住链接错误在内的所有 Throwable。
+    // Missing native libraries or FFmpeg open failures must yield null, including linkage errors; catch every Throwable.
+    @Suppress("level:noCatchThrowable")
     override fun open(localPath: String, sampleRate: Int?): Pcm16Decoder? = try {
         val context = FFmpeg.openInput(localPath)
         openPcm16FromContext(context, sampleRate)
@@ -80,7 +83,7 @@ class FfmpegAudioDecoderFactory : Pcm16DecoderFactory {
         override fun seek(positionMs: Long): Boolean = try {
             decoder.seek(positionMs * 1000)
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
 
@@ -100,6 +103,9 @@ class FfmpegPcmF32DecoderFactory : PcmF32DecoderFactory {
 
     override fun open(localPath: String): PcmF32Decoder? = open(localPath, sampleRate = 48_000)
 
+    // 原生库缺失或 FFmpeg 打开失败时统一返回不可用，需兜住链接错误在内的所有 Throwable。
+    // Missing native libraries or FFmpeg open failures must yield null, including linkage errors; catch every Throwable.
+    @Suppress("level:noCatchThrowable")
     override fun open(localPath: String, sampleRate: Int?): PcmF32Decoder? = try {
         val context = FFmpeg.openInput(localPath)
         openPcmF32FromContext(context, sampleRate)
@@ -146,7 +152,7 @@ class FfmpegPcmF32DecoderFactory : PcmF32DecoderFactory {
         override fun seek(positionMs: Long): Boolean = try {
             decoder.seek(positionMs * 1000)
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
 

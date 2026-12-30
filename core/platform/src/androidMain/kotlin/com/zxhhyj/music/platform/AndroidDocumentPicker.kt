@@ -158,7 +158,7 @@ object AndroidDocumentPicker {
             pendingUpload = deferred
             try {
                 launcher.launch(CLOUD_UPLOAD_MIME_TYPES)
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 pendingUpload = null
                 return@withContext null to (error.message ?: "Unable to open document picker")
             }

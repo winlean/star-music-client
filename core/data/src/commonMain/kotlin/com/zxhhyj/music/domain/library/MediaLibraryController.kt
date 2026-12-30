@@ -366,11 +366,18 @@ object MediaLibraryController {
         val ref = song.libraryRef()
         if (ref.sourceId != LOCAL_MEDIA_SOURCE_ID) return@withContext false
         if (!mediaLibrary.deleteFile(ref.itemKey)) return@withContext false
+        finalizeLocalDelete(song, ref)
+        true
+    }
+
+    // 本地文件删除后的索引与播放队列清理必须完成，不能因调用方取消留下悬空索引。
+    // Index and playback-queue cleanup after local file deletion must finish even if the caller is cancelled.
+    @Suppress("level:nonCancellableCleanup")
+    private suspend fun finalizeLocalDelete(song: SongBean, ref: MediaItemRef) {
         withContext(NonCancellable) {
             removeSongs(listOf(song))
             withContext(Dispatchers.Main) { PlayerManager.removePermanentlyDeleted(ref) }
         }
-        true
     }
 }
 

@@ -60,7 +60,7 @@ starMusicSdk = "0.1.0-SNAPSHOT"
 taglibVersion = "0.1.0-SNAPSHOT"
 ffmpegVersion = "0.1.0-SNAPSHOT"
 # level K2 编译期分析与证明内核及独立规则包
-level = "0.1.0-SNAPSHOT"
+level = "0.1.0-alpha.1"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
@@ -104,6 +104,8 @@ ffmpeg-ohos = { module = "com.zxhhyj:ffmpeg-ohos", version.ref = "ffmpegVersion"
 level-rule-noSwallowCancellation = { module = "com.zxhhyj:level-rule-no-swallow-cancellation", version.ref = "level" }
 level-rule-noGlobalScope = { module = "com.zxhhyj:level-rule-no-global-scope", version.ref = "level" }
 level-rule-noDivByZero = { module = "com.zxhhyj:level-rule-no-div-by-zero", version.ref = "level" }
+level-rule-nonCancellableCleanup = { module = "com.zxhhyj:level-rule-non-cancellable-cleanup", version.ref = "level" }
+level-rule-noCatchThrowable = { module = "com.zxhhyj:level-rule-no-catch-throwable", version.ref = "level" }
 level-rule-requireAndCheck = { module = "com.zxhhyj:level-rule-require-and-check", version.ref = "level" }
 
 # Star UI 的标准 Maven 制品（Android/JVM/wasmJs）。

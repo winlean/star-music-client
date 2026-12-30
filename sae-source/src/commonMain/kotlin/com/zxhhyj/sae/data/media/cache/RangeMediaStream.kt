@@ -381,7 +381,7 @@ internal class RangeMediaStream(
             onCached?.invoke(targetPath.toString())
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             // Metadata refresh failure must not abort active audio playback after successful promotion.
         }
     }

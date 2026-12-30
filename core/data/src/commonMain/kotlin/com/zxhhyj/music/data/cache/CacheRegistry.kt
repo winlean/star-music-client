@@ -100,7 +100,7 @@ class CacheRegistry(
                     store.put(key, json.encodeToString(StoredCacheEnvelope.serializer(), envelope))
                 }
                 CacheSnapshot(value, fetchedAt, freshUntil)
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (latest != null && policy.allowStaleOnError) latest.copy(stale = true) else throw error
             }

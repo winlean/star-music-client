@@ -81,7 +81,7 @@ fun AlbumMotionBlur(
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 BackdropLoadOutcome.Failed
             }
         }

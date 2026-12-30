@@ -410,7 +410,7 @@ private class OhosAvSessionCoverCache(
             target.toString()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         } finally {
             runCatching { SystemFileSystem.delete(temporary, mustExist = false) }

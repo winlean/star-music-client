@@ -73,7 +73,7 @@ object AppInitializer {
                 mediaIndexReady.completeExceptionally(e)
                 playbackReady.completeExceptionally(e)
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 _settingsState.compareAndSet(SettingsStartupState.Loading, SettingsStartupState.Failed)
                 mediaIndexReady.completeExceptionally(e)
                 playbackReady.completeExceptionally(e)
