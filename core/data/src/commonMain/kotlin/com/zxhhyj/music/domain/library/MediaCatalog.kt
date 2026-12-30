@@ -138,15 +138,18 @@ class MediaCatalog private constructor(
             val hiddenKeys = hiddenSongs.mapTo(hashSetOf(), SongBean::storageKey)
             val ordered = visibleSongs.asSequence()
                 .filterNot { it.storageKey() in hiddenKeys }
-                .sortedBy { song ->
-                    // 保留旧排序，便于按位置迁移播放记忆。/ Preserve legacy ordering for positional playback-memory migration.
-                    when (sort) {
+                .map { song ->
+                    // Compute each key once, retaining the original string ordering and stable ties.
+                    song to when (sort) {
                         SongSortEnum.SONG_NAME -> pinyinOf(song.songName)
                         SongSortEnum.SONG_DURATION -> song.duration?.toString().orEmpty()
                         SongSortEnum.SINGER_NAME -> pinyinOf(song.artistName.orEmpty())
                         SongSortEnum.DATE_MODIFIED -> song.dateModified.toString()
                     }
-                }.toList()
+                }
+                .sortedBy { it.second }
+                .map { it.first }
+                .toList()
             return MediaCatalog(
                 sources.toList(), if (descending) ordered.asReversed() else ordered,
                 liveHiddenSongs, byRef.toMap(), bySource.toMap(),

@@ -16,4 +16,5 @@ data class AudioCapabilities(
     val resamplerQuality: Boolean = false,
     val audioLevel: Boolean = false,
     val volumeControl: Boolean = false,
+    val purePlayback: Boolean = false,
 )

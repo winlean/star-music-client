@@ -41,7 +41,7 @@ fun initializeAndroidApp(application: Application, requestPlaybackService: () ->
             createPlayer = {
                 createPcmF32MusicPlayer(
                     decoderFactory = FfmpegPcmF32DecoderFactory(),
-                    sinkFactory = AndroidFloatAudioSinkFactory(),
+                    sinkFactory = AndroidFloatAudioSinkFactory(application.getSystemService(android.media.AudioManager::class.java)),
                     dataSource = mediaDataSource,
                     effectRackFactory = DefaultEffectRackFactory(),
                     hooks = SaeRuntime.playbackHooks,

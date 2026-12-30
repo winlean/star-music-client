@@ -53,6 +53,7 @@ class OhosAudioDecoderFactory : PcmF32DecoderFactory {
         private val decoder: AudioDecoder,
         override val replayGainDb: Float?,
     ) : PcmF32Decoder {
+        override val sourceInfo = context.audioSourceInfo()
         override val format: PcmFormat
             get() = PcmFormat(sampleRate = decoder.sampleRate, channels = decoder.channels)
         override val durationMs: Long

@@ -3,7 +3,6 @@ package com.zxhhyj.music.ui.media
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -59,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import com.kyant.shapes.RoundedRectangle
 import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.domain.playback.lyrics.LyricsDocument
-import com.zxhhyj.music.domain.playback.lyrics.LyricsParser
 import com.zxhhyj.music.domain.playback.lyrics.TimedLyricLine
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
@@ -72,11 +70,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 
-const val AnimDurationMillis = 1000
+// 行动画略早启动，逐字着色始终使用播放器的实际时钟。
+internal fun LyricsDocument.Timed.displayLine(progressMs: Int, paused: Boolean): Int =
+    activeLineIndex(progressMs.coerceAtLeast(0).toLong() + if (paused) 0L else 100L)
 
 private val LyricNaturalEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private val DefaultLyricScrollSpring: AnimationSpec<Float> = spring(dampingRatio = 0.86f, stiffness = 190f)
-private val DefaultLyricScaleSpring: AnimationSpec<Float> = spring(dampingRatio = 0.84f, stiffness = 260f)
+private val DefaultLyricScroll: AnimationSpec<Float> = tween(210, easing = LyricNaturalEase)
+private val DefaultLyricScale: AnimationSpec<Float> = tween(160, easing = LyricNaturalEase)
 internal const val LYRIC_SEEK_MATCH_TOLERANCE_MS = 150L
 internal const val LYRIC_SEEK_HOLD_TIMEOUT_MS = 1_500L
 
@@ -149,19 +149,15 @@ internal fun lyricLineTargetScale(distance: Int, active: Boolean, browsing: Bool
 fun Lyric(
     modifier: Modifier = Modifier,
     lyricItemModifier: Modifier,
-    lyric: String?,
+    document: LyricsDocument,
     liveTime: State<Int>,
-    lyricAnimDuration: Int = AnimDurationMillis,
     translation: Boolean,
-    lyricScrollAnimationSpec: AnimationSpec<Float> = DefaultLyricScrollSpring,
     fontSize: TextUnit = SettingsController.LyricFontSize.sp,
     fontLineHeight: TextUnit = SettingsController.LyricFontLineHeight.sp,
     fontBold: Boolean = SettingsController.LyricFontBold,
     paused: Boolean = true,
     onClick: (Int) -> Unit
 ) {
-    val document = remember(lyric) { LyricsParser.parse(lyric) }
-    val alphaDuration = minOf(lyricAnimDuration, 420).coerceAtLeast(120)
     val fontWeight = if (fontBold) FontWeight.Bold else null
 
     @Composable
@@ -179,12 +175,12 @@ fun Lyric(
     ) {
         val textAlpha by animateFloatAsState(
             targetValue = lyricLineTargetAlpha(distance = distance, active = active, browsing = browsing),
-            animationSpec = tween(durationMillis = alphaDuration, easing = LyricNaturalEase),
+            animationSpec = tween(durationMillis = 140, easing = LyricNaturalEase),
             label = "lyric_text_alpha",
         )
         val textScale by animateFloatAsState(
             targetValue = lyricLineTargetScale(distance = distance, active = active, browsing = browsing),
-            animationSpec = DefaultLyricScaleSpring,
+            animationSpec = DefaultLyricScale,
             label = "lyric_text_scale",
         )
         val textColor = Color.White
@@ -263,7 +259,7 @@ fun Lyric(
         )
     }
 
-    key(lyric) {
+    key(remember(document) { Any() }) {
         when (document) {
             LyricsDocument.Empty -> Box(modifier, contentAlignment = Alignment.Center) {
                 LyricItem(Modifier, stringResource(Res.string.no_lyrics), null, active = false, distance = 1, browsing = true)
@@ -275,9 +271,9 @@ fun Lyric(
             }
             is LyricsDocument.Timed -> {
                 // 同一句内的进度变化只驱动逐字高亮，不重新组合列表及所有可见行。
-                val position by remember(document, liveTime, lyricAnimDuration) {
+                val position by remember(document, liveTime, paused) {
                     derivedStateOf {
-                        document.activeLineIndex(liveTime.value.coerceAtLeast(0).toLong() + minOf(lyricAnimDuration / 10, 120))
+                        document.displayLine(liveTime.value, paused)
                     }
                 }
                 TimedLyricList(
@@ -285,7 +281,6 @@ fun Lyric(
                     lines = document.lines,
                     playbackPosition = position,
                     playbackTime = liveTime,
-                    scrollAnimationSpec = lyricScrollAnimationSpec,
                     onClick = onClick,
                 ) { itemModifier, line, nextLineStartMs, active, distance, browsing, displayTimeMs, holdingSeek ->
                     LyricItem(
@@ -312,14 +307,13 @@ private fun TimedLyricList(
     lines: List<TimedLyricLine>,
     playbackPosition: Int,
     playbackTime: State<Int>,
-    scrollAnimationSpec: AnimationSpec<Float>,
     onClick: (Int) -> Unit,
     lyricItem: @Composable (Modifier, TimedLyricLine, Long?, Boolean, Int, Boolean, () -> Long, Boolean) -> Unit,
 ) {
-    val lazyListState = rememberLazyListState()
+    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = playbackPosition + 1)
     val seekHold = remember { LyricSeekHold() }
     var followPlayback by remember { mutableStateOf(true) }
-    var initialScroll by remember { mutableStateOf(true) }
+    var previousLine by remember { mutableIntStateOf(-1) }
     var holdingScrollbar by remember { mutableStateOf(false) }
     val latestPlaybackPosition by rememberUpdatedState(playbackPosition)
     val position = seekHold.resolveDisplayIndex(playbackPosition)
@@ -339,7 +333,7 @@ private fun TimedLyricList(
     // 拖动滑块会直接定位，不经过嵌套滚动。松手并结束惯性后才开始计时。
     if (!followPlayback && !holdingScrollbar && !lazyListState.isScrollInProgress) {
         LaunchedEffect(Unit) {
-            delay(1500)
+            delay(1000)
             followPlayback = true
         }
     }
@@ -357,7 +351,8 @@ private fun TimedLyricList(
     }
 
     BoxWithConstraints(modifier) {
-        val halfHeight = maxHeight / 2
+        // 首尾也能将当前句定位到视口中央。
+        val edgeSpace = maxHeight / 2
         val lyricHeightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
         MusicLazyColumn(
             modifier = Modifier.fillMaxSize().nestedScroll(manualScroll),
@@ -392,7 +387,7 @@ private fun TimedLyricList(
                 },
         ) {
             item(key = "lyric-top-spacer") {
-                Spacer(modifier = Modifier.height(halfHeight))
+                Spacer(modifier = Modifier.height(edgeSpace))
             }
             itemsIndexed(
                 items = lines,
@@ -424,38 +419,30 @@ private fun TimedLyricList(
                 )
             }
             item(key = "lyric-bottom-spacer") {
-                Spacer(modifier = Modifier.height(halfHeight))
+                Spacer(modifier = Modifier.height(edgeSpace))
             }
         }
 
-        LaunchedEffect(position, followPlayback, lyricHeightPx) {
-            if (!followPlayback) return@LaunchedEffect
-
-            val index = position + 1
-            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == index }
-            if (!isVisible) {
-                val offset = -lyricHeightPx / 2
-                if (initialScroll) {
-                    lazyListState.scrollToItem(index, offset)
-                } else {
-                    lazyListState.animateScrollToItem(index, offset)
-                }
+        LaunchedEffect(position, followPlayback, lyricHeightPx, maxWidth) {
+            if (!followPlayback || lyricHeightPx == 0) return@LaunchedEffect
+            val index = position + 1 // 顶部留白占用一个列表项
+            val visible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == index }
+            val adjacent = previousLine >= 0 && abs(position - previousLine) == 1
+            previousLine = position
+            if (!visible) {
+                // 初次展开和远距离跳转直接定位，避免从第一句逐行滑过。
+                lazyListState.scrollToItem(index, -PlaybackGeometry.lyricTop(lyricHeightPx, 0))
             }
-
             val layout = lazyListState.layoutInfo
-            val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
-            if (item != null) {
-                val centerOffset = (lyricHeightPx - item.size) / 2
-                val distance = item.offset - layout.viewportStartOffset - centerOffset
-                if (distance != 0) {
-                    if (isVisible && !initialScroll) {
-                        lazyListState.animateScrollBy(distance.toFloat(), animationSpec = scrollAnimationSpec)
-                    } else {
-                        lazyListState.scrollBy(distance.toFloat())
-                    }
-                }
+            val item = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
+            val target = PlaybackGeometry.lyricTop(lyricHeightPx, item.size)
+            val distance = item.offset - layout.viewportStartOffset - target
+            if (distance == 0) return@LaunchedEffect
+            if (visible && adjacent && abs(distance) < lyricHeightPx / 2) {
+                lazyListState.animateScrollBy(distance.toFloat(), animationSpec = DefaultLyricScroll)
+            } else {
+                lazyListState.scrollBy(distance.toFloat())
             }
-            initialScroll = false
         }
     }
 }

@@ -1,9 +1,12 @@
 package com.zxhhyj.music.app.startup
 
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -14,6 +17,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -103,5 +107,51 @@ class CloudLibrarySyncObserverTest {
         identities.value = CloudLibrarySyncIdentity("user-a", "https://music.example.com", 2L)
         settle()
         assertEquals(listOf("sync", "sync"), syncs)
+    }
+
+    @Test
+    fun replacedSessionWaitsForItsOwnInitialSync() = runTest {
+        login("user-a", "https://music.example.com", 1L)
+        val first = CompletableDeferred<Unit>()
+        val replacement = CompletableDeferred<Unit>()
+        val initial = startCloudLibrarySyncObserver(
+            scope = observerScope(),
+            identities = identities,
+            isLoggedIn = { true },
+            sync = { if (identities.value.generation == 1L) first.await() else replacement.await() },
+        )
+        settle()
+        assertFalse(initial.isCompleted)
+        login("user-b", "https://music.example.com", 2L)
+        settle()
+        assertFalse(initial.isCompleted)
+        replacement.complete(Unit)
+        settle()
+        assertTrue(initial.isCompleted)
+    }
+
+    @Test
+    fun logoutBeforeFirstIdentityReleasesStartup() = runTest {
+        val initial = startCloudLibrarySyncObserver(
+            scope = observerScope(),
+            identities = identities,
+            isLoggedIn = { true },
+            sync = { error("No identity to sync") },
+        )
+        settle()
+        assertTrue(initial.isCompleted)
+    }
+
+    @Test
+    fun firstSyncTimeoutDoesNotLeaveTheHomeScreenLoading() = runTest {
+        login("user-a", "https://music.example.com", 1L)
+        val initial = startCloudLibrarySyncObserver(
+            scope = observerScope(),
+            identities = identities,
+            isLoggedIn = { true },
+            sync = { withTimeout(250) { awaitCancellation() } },
+        )
+        settle()
+        assertTrue(initial.isCompleted)
     }
 }

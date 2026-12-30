@@ -1,22 +1,18 @@
 package com.zxhhyj.music.ui.screen.stats
 
-import com.zxhhyj.music.domain.stats.StatsController
-import androidx.compose.runtime.LaunchedEffect
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,14 +23,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.shapes.RoundedRectangle
-import com.zxhhyj.music.domain.stats.DailyStats
 import com.zxhhyj.music.domain.model.stats.NamedStats
 import com.zxhhyj.music.domain.model.stats.PlaybackRecord
-import com.zxhhyj.music.domain.stats.PlaybackStats
 import com.zxhhyj.music.domain.model.stats.SongStats
 import com.zxhhyj.music.domain.model.stats.StatsSummary
+import com.zxhhyj.music.domain.stats.DailyStats
+import com.zxhhyj.music.domain.stats.PlaybackStats
+import com.zxhhyj.music.domain.stats.StatsController
 import com.zxhhyj.music.platform.currentDateParts
 import com.zxhhyj.music.resources.Res
+import com.zxhhyj.music.resources.ic_material_equalizer
 import com.zxhhyj.music.resources.stats_artists
 import com.zxhhyj.music.resources.stats_duration_hours_minutes
 import com.zxhhyj.music.resources.stats_duration_minutes
@@ -52,14 +50,14 @@ import com.zxhhyj.music.resources.stats_top_songs
 import com.zxhhyj.music.resources.stats_total
 import com.zxhhyj.music.resources.stats_week
 import com.zxhhyj.music.resources.unknown
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
+import com.zxhhyj.music.ui.component.EmptyContent
+import com.zxhhyj.music.ui.component.MusicListPage
+import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.basic.groupedRoundColumn
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
-import com.zxhhyj.ui.basic.AppCenterTopBar
-import com.zxhhyj.ui.basic.AppScaffold
-import com.zxhhyj.ui.basic.RoundColumn
-import com.zxhhyj.ui.basic.groupedRoundColumn
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -78,64 +76,46 @@ fun StatsScreen() {
     val topAlbums = remember(records) { PlaybackStats.topAlbums(records, 10) }
     val recent = remember(records) { PlaybackStats.recent(records, 12) }
 
-    AppScaffold(
-        modifier = Modifier.fillMaxSize().background(StarTheme.colors.background),
-        topBar = { AppCenterTopBar(title = { Text(stringResource(Res.string.stats_title)) }) },
-    ) { insets ->
-        MusicLazyColumn(
-            modifier = Modifier.fillMaxSize(), contentPadding = insets) {
-            if (records.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        text = stringResource(Res.string.stats_empty),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = adaptiveContentHorizontalPadding,
-                                vertical = StarTheme.spacing.xl * 2,
-                            ),
-                        color = StarTheme.colors.onSurfaceVariant,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            } else {
-                item(key = "overview") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                    ) {
-                        SummaryCard(summary)
-                        DailyChartCard(daily)
-                    }
-                }
-
-                item(key = "recent-header") { StatsSectionTitle(stringResource(Res.string.stats_recent)) }
-                groupedRoundColumn(
-                    recent,
-                    key = { "${it.songKey}-${it.year}-${it.month}-${it.day}-${it.listenedMs}" },
-                ) { _, record ->
-                    RecentRow(record)
-                }
-
-                item(key = "top-songs-header") { StatsSectionTitle(stringResource(Res.string.stats_top_songs)) }
-                groupedRoundColumn(topSongs, key = { it.songKey }) { index, song ->
-                    TopSongRow(rank = index + 1, stats = song)
-                }
-
-                item(key = "top-artists-header") { StatsSectionTitle(stringResource(Res.string.stats_top_artists)) }
-                groupedRoundColumn(topArtists, key = { it.name }) { index, artist ->
-                    NamedRow(rank = index + 1, stats = artist)
-                }
-
-                item(key = "top-albums-header") { StatsSectionTitle(stringResource(Res.string.stats_top_albums)) }
-                groupedRoundColumn(topAlbums, key = { it.name }) { index, album ->
-                    NamedRow(rank = index + 1, stats = album)
-                }
-
-                item { Spacer(Modifier.height(StarTheme.spacing.xl)) }
+    MusicListPage(
+        title = stringResource(Res.string.stats_title),
+        empty = if (records.isEmpty()) {
+            { EmptyContent(title = stringResource(Res.string.stats_empty), icon = Res.drawable.ic_material_equalizer) }
+        } else null,
+    ) {
+        item(key = "overview") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+            ) {
+                SummaryCard(summary)
+                DailyChartCard(daily)
             }
         }
+
+        item(key = "recent-header") { StatsSectionTitle(stringResource(Res.string.stats_recent)) }
+        groupedRoundColumn(
+            recent,
+            key = { "${it.songKey}-${it.year}-${it.month}-${it.day}-${it.listenedMs}" },
+        ) { _, record ->
+            RecentRow(record)
+        }
+
+        item(key = "top-songs-header") { StatsSectionTitle(stringResource(Res.string.stats_top_songs)) }
+        groupedRoundColumn(topSongs, key = { it.songKey }) { index, song ->
+            TopSongRow(rank = index + 1, stats = song)
+        }
+
+        item(key = "top-artists-header") { StatsSectionTitle(stringResource(Res.string.stats_top_artists)) }
+        groupedRoundColumn(topArtists, key = { it.name }) { index, artist ->
+            NamedRow(rank = index + 1, stats = artist)
+        }
+
+        item(key = "top-albums-header") { StatsSectionTitle(stringResource(Res.string.stats_top_albums)) }
+        groupedRoundColumn(topAlbums, key = { it.name }) { index, album ->
+            NamedRow(rank = index + 1, stats = album)
+        }
+
+        item { Spacer(Modifier.height(StarTheme.spacing.xl)) }
     }
 }
 

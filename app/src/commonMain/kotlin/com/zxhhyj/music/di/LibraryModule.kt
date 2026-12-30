@@ -1,5 +1,7 @@
 package com.zxhhyj.music.di
 
+import androidx.compose.runtime.snapshotFlow
+import com.zxhhyj.music.app.startup.cloudLibraryRestorePending
 import com.zxhhyj.music.domain.library.AlbumCatalogRepository
 import com.zxhhyj.music.domain.library.AlbumDetailContent
 import com.zxhhyj.music.domain.library.AlbumDetailRepository
@@ -34,6 +36,8 @@ import com.zxhhyj.music.domain.library.PlaylistDetailContent
 import com.zxhhyj.music.domain.library.PlaylistDetailRepository
 import com.zxhhyj.music.domain.library.MediaReference
 import com.zxhhyj.music.domain.model.playlist.PlayListBean
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -63,8 +67,14 @@ private class ControllerMediaSourceRepository : MediaSourceRepository {
         MediaLibraryController.setSourceEnabled(sourceId, enabled)
     override suspend fun removeSource(sourceId: String) = MediaLibraryController.removeSource(sourceId)
 }
+// Playlist edits do not reload the media catalog. Notify both screens even when it stays Ready.
+internal fun playlistCatalog(
+    catalog: Flow<CatalogLoadState> = MediaLibraryController.catalog.map { it.toDomain() },
+    readPlaylists: () -> List<PlayListBean> = { PlaylistController.playList },
+): Flow<CatalogLoadState> = catalog.combine(snapshotFlow(readPlaylists)) { state, _ -> state }
+
 private class ControllerPlaylistDetailRepository : PlaylistDetailRepository {
-    override val catalog = MediaLibraryController.catalog.map { it.toDomain() }
+    override val catalog = playlistCatalog()
 
     override fun content(id: String): PlaylistDetailContent? = playlist(id)?.let { playList ->
         PlaylistDetailContent(playList, references(playList))
@@ -126,21 +136,37 @@ private class ControllerAlbumDetailRepository : AlbumDetailRepository {
     override fun retryLoad() = MediaLibraryController.retryLoad()
 }
 private class ControllerLibraryCatalogRepository : LibraryCatalogRepository {
-    override val catalog = MediaLibraryController.catalog.map { it.toDomain() }
+    override val catalog = playlistCatalog()
 
     override fun playlists() = PlaylistController.playList
     override fun retryLoad() = MediaLibraryController.retryLoad()
 }
 
+/** Local songs and restored cached tracks can render immediately, even during remote refresh. */
+internal fun MediaCatalogState.browseState(restoringCloud: Boolean): CatalogLoadState =
+    if (restoringCloud && this is MediaCatalogState.Ready && catalog.songs.isEmpty()) {
+        CatalogLoadState.Loading
+    } else toDomain()
+
+private fun currentBrowseState(): CatalogLoadState {
+    val pending = cloudLibraryRestorePending.value
+    return MediaLibraryController.catalog.value.browseState(pending)
+}
+
+private val browseCatalog = MediaLibraryController.catalog.combine(cloudLibraryRestorePending) { _, _ ->
+    // Read the latest snapshot on either change, including when restore completed before collection.
+    currentBrowseState()
+}
+
 private class ControllerAlbumCatalogRepository : AlbumCatalogRepository {
-    override val catalog = MediaLibraryController.catalog.map { it.toDomain() }
+    override val catalog = browseCatalog
 
     override fun names(): List<String> = MediaLibraryController.currentCatalog.albums.filterNotNull()
     override fun retryLoad() = MediaLibraryController.retryLoad()
 }
 
 private class ControllerArtistCatalogRepository : ArtistCatalogRepository {
-    override val catalog = MediaLibraryController.catalog.map { it.toDomain() }
+    override val catalog = browseCatalog
 
     override fun names(): List<String> = MediaLibraryController.currentCatalog.artists.filterNotNull()
     override fun retryLoad() = MediaLibraryController.retryLoad()
@@ -148,7 +174,8 @@ private class ControllerArtistCatalogRepository : ArtistCatalogRepository {
 
 
 private class ControllerMediaLibraryRepository : MediaLibraryRepository {
-    override val catalog = MediaLibraryController.catalog.map { it.toDomain() }
+    override val currentState get() = currentBrowseState()
+    override val catalog = browseCatalog
 
     override fun songs(): List<SongBean> = MediaLibraryController.currentCatalog.songs
     override fun hideSongs(songs: Collection<SongBean>) = MediaLibraryController.addHiddenSongs(songs)

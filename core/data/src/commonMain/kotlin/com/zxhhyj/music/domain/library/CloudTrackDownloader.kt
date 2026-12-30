@@ -195,7 +195,7 @@ class CloudTrackDownloader(
     private fun mapStatus(status: Int): DownloadErrorCode = when (status) {
         401, 402, 403 -> DownloadErrorCode.DENIED
         404 -> DownloadErrorCode.NOT_FOUND
-        429 -> DownloadErrorCode.RATE_LIMITED
+        429, 503 -> DownloadErrorCode.RATE_LIMITED
         else -> DownloadErrorCode.HTTP
     }
 }

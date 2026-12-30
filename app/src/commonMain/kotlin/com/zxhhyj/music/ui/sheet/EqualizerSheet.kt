@@ -1,109 +1,163 @@
 package com.zxhhyj.music.ui.sheet
 
-import com.zxhhyj.music.ui.component.MusicLazyColumn
-import com.zxhhyj.music.domain.settings.SettingsController
-
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import com.zxhhyj.music.ui.state.rememberComponentState
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
+import com.zxhhyj.music.resources.eq
+import com.zxhhyj.music.resources.eq_active
+import com.zxhhyj.music.resources.eq_bypass
+import com.zxhhyj.music.resources.eq_hint
+import com.zxhhyj.music.resources.eq_less
+import com.zxhhyj.music.resources.eq_more
+import com.zxhhyj.music.resources.eq_no_bands
+import com.zxhhyj.music.resources.eq_reset_band
+import com.zxhhyj.music.resources.eq_restore
+import com.zxhhyj.music.resources.eq_toggle
+import com.zxhhyj.music.resources.ic_material_add
+import com.zxhhyj.music.resources.ic_material_remove
+import com.zxhhyj.sae.platform.Equalizer
+import com.zxhhyj.ui.basic.AppIconButton
+import com.zxhhyj.ui.basic.AppSwitch
+import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.StarSegmentedControl
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.basic.TextButton
 import com.zxhhyj.ui.basic.item.ItemDivider
-import com.zxhhyj.ui.basic.item.ItemSlider
-import com.zxhhyj.ui.basic.item.ItemSpacer
-import com.zxhhyj.ui.basic.item.ItemSwitcher
+import com.zxhhyj.ui.theme.StarTheme
+import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
-import com.zxhhyj.music.resources.eq
-import com.zxhhyj.music.resources.ic_material_equalizer
-import com.zxhhyj.sae.platform.Equalizer
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 internal fun EqualizerSheet(equalizer: Equalizer) {
-    val bandCount = equalizer.getNumberOfBands()
-    val bandRange = equalizer.getBandRange()
-    LaunchedEffect(bandCount) {
-        // 段数变化时丢弃旧频段映射。 / Discard the old band mapping when the band count changes.
-        if (SettingsController.EqualizerConfig?.size != bandCount) {
-            SettingsController.EqualizerConfig = IntArray(bandCount)
-        }
-    }
-    MusicLazyColumn(modifier = Modifier.fillMaxWidth()) {
-        item {
-            ItemSpacer()
-        }
-        item {
-            RoundColumn {
-                ItemSwitcher(
-                    icon = {
-                        Icon(
-                            imageVector = vectorResource(Res.drawable.ic_material_equalizer),
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(text = stringResource(Res.string.eq)) },
-                    subText = { },
-                    checked = SettingsController.EnableEqualizer,
-                    onCheckedChange = {
-                        SettingsController.EnableEqualizer = it
-                        equalizer.setEnableEqualizer(it)
-                    }
-                )
+    val tuning = remember(equalizer) {
+        EqualizerTuning(equalizer, SettingsController.EqualizerConfig, SettingsController.CustomEqualizerConfig) { active, custom ->
+            SettingsController.EqualizerConfig = active
+            if (!custom.contentEquals(SettingsController.CustomEqualizerConfig)) {
+                SettingsController.CustomEqualizerConfig = custom
             }
         }
-        item {
-            ItemSpacer()
-        }
-        item {
+    }
+    val enabled = SettingsController.EnableEqualizer
+    val toggleLabel = stringResource(Res.string.eq_toggle)
+    val status = when {
+        !tuning.available -> stringResource(Res.string.eq_no_bands)
+        !enabled -> stringResource(Res.string.eq_bypass)
+        else -> stringResource(Res.string.eq_active) + " · " + stringResource(tuning.preset.title)
+    }
+    MusicMenuList(
+        title = stringResource(Res.string.eq),
+        subtitle = status,
+        trailing = {
+            AppSwitch(
+                modifier = Modifier.semantics { contentDescription = toggleLabel },
+                checked = enabled,
+                enabled = tuning.available,
+                onCheckedChange = {
+                    equalizer.setEnableEqualizer(it)
+                    SettingsController.EnableEqualizer = it
+                },
+            )
+        },
+    ) {
+        if (!tuning.available) return@MusicMenuList
+        item(key = "editor") {
             RoundColumn {
-                val storedConfig = SettingsController.EqualizerConfig?.takeIf { it.size == bandCount }
-                for (bandIndex in 0 until bandCount) {
-                    var bandLevel by rememberComponentState("eq_band_${bandCount}_$bandIndex") {
-                        (storedConfig?.get(bandIndex) ?: 0).coerceIn(bandRange.first, bandRange.last)
-                    }
-                    val bandFreqRange = equalizer.getBandFreqRange(bandIndex)
-                    ItemSlider(
-                        text = { Text(text = "${bandFreqRange.min() / 1000}Hz") },
-                        subText = { Text(text = formatEqGainDb(bandLevel)) },
-                        value = bandLevel.toFloat(),
-                        onValueChange = { newLevel ->
-                            equalizer.setBandLevel(bandIndex, newLevel.toInt())
-                            bandLevel = equalizer.getBandLevel(bandIndex)
-                            val previous = SettingsController.EqualizerConfig?.takeIf { it.size == bandCount }
-                            SettingsController.EqualizerConfig = IntArray(bandCount) { index ->
-                                if (index == bandIndex) bandLevel else previous?.get(index) ?: 0
-                            }
-                        },
-                        valueRange = bandRange.first.toFloat()..bandRange.last.toFloat(),
-                        enabled = SettingsController.EnableEqualizer
-                    )
-
-                    if (bandIndex != bandCount - 1) {
-                        ItemDivider()
-                    }
+                StarSegmentedControl(
+                    items = EqPreset.entries,
+                    selected = tuning.preset,
+                    enabled = { it != EqPreset.Custom || tuning.hasCustom },
+                    onSelect = tuning::choose,
+                    label = { stringResource(it.title) },
+                    modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.sm),
+                )
+                EqualizerGraph(tuning)
+                ItemDivider()
+                BandControls(tuning)
+            }
+        }
+        item(key = "help") {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = adaptiveContentHorizontalPadding)
+                    .padding(start = StarTheme.spacing.md, top = StarTheme.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.eq_hint),
+                    modifier = Modifier.weight(1f),
+                    style = StarTheme.typography.caption,
+                    color = StarTheme.colors.onSurfaceVariant,
+                )
+                TextButton(enabled = tuning.canRestore, onClick = tuning::restore) {
+                    Text(stringResource(Res.string.eq_restore))
                 }
             }
         }
     }
 }
 
-private fun formatEqGainDb(levelHundredths: Int): String {
-    val tenths = (levelHundredths / 10f).roundToInt()
-    val prefix = when {
-        tenths > 0 -> "+"
-        tenths < 0 -> "-"
-        else -> ""
+@Composable
+private fun BandControls(tuning: EqualizerTuning) {
+    val band = tuning.selected
+    val hz = tuning.frequencies[band]
+    val level = tuning.levels[band]
+    fun update(value: Int) {
+        tuning.adjust(band, value)
+        tuning.commit()
     }
-    val absTenths = abs(tenths)
-    return "$prefix${absTenths / 10}.${absTenths % 10} dB"
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = StarTheme.spacing.lg, end = StarTheme.spacing.xs)
+            .padding(vertical = StarTheme.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs)) {
+            Text(text = "$hz Hz", style = StarTheme.typography.labelStrong)
+            Text(
+                text = stringResource(eqBandDescription(hz)),
+                style = StarTheme.typography.caption,
+                color = StarTheme.colors.onSurfaceVariant,
+            )
+        }
+        AppIconButton(
+            modifier = Modifier.size(44.dp),
+            enabled = level > tuning.range.first,
+            onClick = { update(level - 10) },
+        ) {
+            Icon(vectorResource(Res.drawable.ic_material_remove), stringResource(Res.string.eq_less))
+        }
+        Text(
+            text = formatEqGainDb(level),
+            modifier = Modifier.widthIn(min = 74.dp)
+                .clickable(enabled = level != 0, onClickLabel = stringResource(Res.string.eq_reset_band)) { update(0) }
+                .padding(vertical = StarTheme.spacing.md),
+            style = StarTheme.typography.labelStrong,
+            textAlign = TextAlign.Center,
+            color = if (level == 0) StarTheme.colors.onSurface else StarTheme.colors.primary,
+        )
+        AppIconButton(
+            modifier = Modifier.size(44.dp),
+            enabled = level < tuning.range.last,
+            onClick = { update(level + 10) },
+        ) {
+            Icon(vectorResource(Res.drawable.ic_material_add), stringResource(Res.string.eq_more))
+        }
+    }
 }

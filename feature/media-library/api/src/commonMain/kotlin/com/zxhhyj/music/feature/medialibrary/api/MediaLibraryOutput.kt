@@ -23,6 +23,10 @@ sealed interface MediaLibraryOutput {
     /** 打开歌手列表。/ Open the artist list. */
     data object OpenSingers : MediaLibraryOutput
 
+    data class OpenAlbum(val name: String) : MediaLibraryOutput
+    data class OpenArtist(val name: String) : MediaLibraryOutput
+    data object OpenHomeLayout : MediaLibraryOutput
+
     /** 打开媒体库设置。/ Open media-library settings. */
     data object OpenLibrarySettings : MediaLibraryOutput
 

@@ -7,29 +7,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.zxhhyj.music.domain.library.MediaLibraryController
+import com.zxhhyj.music.domain.playback.lyrics.LyricsDocument
+import com.zxhhyj.music.domain.playback.lyrics.LyricsParser
 import com.zxhhyj.sae.domain.model.song.SongBean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * 内嵌歌词为空时向来源要一份（云端 / Navidrome 同名 .lrc）。
- *
- * 只在切歌时发一次请求：控制器按条目缓存结果，来回切歌不会重复打接口；
- * 拿不到就返回 null，播放页继续显示「无歌词」，不打断播放。
- * Fetches lyrics from the owning provider when the song has none embedded. One request per track:
- * the controller caches by item, and a miss simply renders "no lyrics".
- */
+/** 播放层持续挂载，切换封面、歌词和队列都复用当前歌曲的解析结果。null 表示尚未读完。 */
 @Composable
-internal fun rememberFetchedLyrics(song: SongBean?): String? {
-    if (song == null || !song.lyric.isNullOrBlank()) return null
-    var lyrics by remember(song.playbackKey) { mutableStateOf<String?>(null) }
-    LaunchedEffect(song.playbackKey) {
-        lyrics = try {
-            MediaLibraryController.lyricsFor(song)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
+internal fun rememberPlaybackLyrics(song: SongBean?, enabled: Boolean): LyricsDocument? {
+    if (song == null) return LyricsDocument.Empty
+    var document by remember(song.playbackKey, song.dateModified, song.lyric) {
+        mutableStateOf<LyricsDocument?>(null)
+    }
+    if (enabled && document == null) {
+        LaunchedEffect(song.playbackKey, song.dateModified, song.lyric) {
+            document = loadPlaybackLyrics(song)
         }
     }
-    return lyrics
+    return document
+}
+
+internal suspend fun loadPlaybackLyrics(
+    song: SongBean,
+    fetch: suspend (SongBean) -> String? = MediaLibraryController::lyricsFor,
+): LyricsDocument {
+    val text = song.lyric?.takeIf { it.isNotBlank() } ?: try {
+        fetch(song)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    return withContext(Dispatchers.Default) { LyricsParser.parse(text) }
 }

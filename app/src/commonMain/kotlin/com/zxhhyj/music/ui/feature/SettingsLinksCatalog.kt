@@ -8,26 +8,24 @@ import com.zxhhyj.music.resources.about
 import com.zxhhyj.music.resources.about_info
 import com.zxhhyj.music.resources.account
 import com.zxhhyj.music.resources.account_info
-import com.zxhhyj.music.resources.audio
 import com.zxhhyj.music.resources.audio_info
 import com.zxhhyj.music.resources.birthday_wish
-import com.zxhhyj.music.resources.ic_material_border_color
-import com.zxhhyj.music.resources.ic_material_equalizer
-import com.zxhhyj.music.resources.ic_material_miscellaneous_services
-import com.zxhhyj.music.resources.ic_material_person
-import com.zxhhyj.music.resources.ic_material_science
-import com.zxhhyj.music.resources.ic_material_source
-import com.zxhhyj.music.resources.ic_material_save
 import com.zxhhyj.music.resources.downloads_info
 import com.zxhhyj.music.resources.downloads_title
+import com.zxhhyj.music.resources.ic_material_border_color
+import com.zxhhyj.music.resources.ic_material_equalizer
+import com.zxhhyj.music.resources.ic_material_person
+import com.zxhhyj.music.resources.ic_material_save
+import com.zxhhyj.music.resources.ic_material_science
+import com.zxhhyj.music.resources.ic_material_source
 import com.zxhhyj.music.resources.ic_material_star_rate
 import com.zxhhyj.music.resources.lab
 import com.zxhhyj.music.resources.lab_info
 import com.zxhhyj.music.resources.media_lib
 import com.zxhhyj.music.resources.media_lib_info
-import com.zxhhyj.music.resources.misc
 import com.zxhhyj.music.resources.personalize
 import com.zxhhyj.music.resources.personalize_info
+import com.zxhhyj.music.resources.playback_audio
 import com.zxhhyj.music.resources.stats_info
 import com.zxhhyj.music.resources.stats_title
 import com.zxhhyj.music.ui.navigation.ScreenDestination
@@ -84,7 +82,7 @@ private val allSettingsLinks: List<SettingsLink> = listOf(
         route = ScreenDestination.Audio,
         group = 2,
         order = 2,
-        title = Res.string.audio,
+        title = Res.string.playback_audio,
         icon = Res.drawable.ic_material_equalizer,
         summary = { stringResource(Res.string.audio_info) },
     ),
@@ -114,15 +112,6 @@ private val allSettingsLinks: List<SettingsLink> = listOf(
         title = Res.string.lab,
         icon = Res.drawable.ic_material_science,
         summary = { stringResource(Res.string.lab_info) },
-    ),
-    SettingsLink(
-        id = "misc",
-        route = ScreenDestination.Misc,
-        group = 3,
-        order = 3,
-        title = Res.string.misc,
-        icon = Res.drawable.ic_material_miscellaneous_services,
-        summary = { stringResource(Res.string.misc) },
     ),
     SettingsLink(
         id = "about",

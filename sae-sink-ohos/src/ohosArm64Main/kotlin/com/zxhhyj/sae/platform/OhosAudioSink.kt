@@ -9,6 +9,8 @@ import com.zxhhyj.sae.platform.audio.PcmEncoding
 import com.zxhhyj.sae.platform.audio.PcmF32SinkFactory
 import com.zxhhyj.sae.platform.audio.PcmFormat
 import com.zxhhyj.sae.platform.audio.PcmSink
+import com.zxhhyj.sae.platform.audio.SystemSpatialization
+import cnames.structs.OH_AudioStreamManager
 import cnames.structs.OH_AudioDeviceDescriptor
 import cnames.structs.OH_AudioRoutingManager
 import cnames.structs.OH_AudioSessionManager
@@ -33,7 +35,21 @@ import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.AVCodecKit.Core.CH_LAYOUT_STEREO
 import platform.AudioKit.OHAudio.AUDIOCOMMON_RESULT_SUCCESS
+import platform.AudioKit.OHAudio.AUDIOSTREAM_DIRECT_PLAYBACK_PCM_SUPPORTED
+import platform.AudioKit.OHAudio.AUDIOSTREAM_DIRECT_PLAYBACK_BITSTREAM_SUPPORTED
+import platform.AudioKit.OHAudio.AUDIOSTREAM_DIRECT_PLAYBACK_NOT_SUPPORTED
+import platform.AudioKit.OHAudio.AUDIOSTREAM_ENCODING_TYPE_RAW
+import platform.AudioKit.OHAudio.EFFECT_NONE
+import platform.AudioKit.OHAudio.EFFECT_DEFAULT
+import platform.AudioKit.OHAudio.OH_AudioManager_GetAudioStreamManager
+import platform.AudioKit.OHAudio.OH_AudioRenderer_GetEffectMode
+import platform.AudioKit.OHAudio.OH_AudioRenderer_SetEffectMode
+import platform.AudioKit.OHAudio.OH_AudioStreamInfo
+import platform.AudioKit.OHAudio.OH_AudioStreamManager_GetDirectPlaybackSupport
+import platform.AudioKit.OHAudio.OH_AudioStream_AudioEffectModeVar
+import platform.AudioKit.OHAudio.OH_AudioStream_DirectPlaybackModeVar
 import platform.AudioKit.OHAudio.AUDIOSTREAM_INTERRUPT_FORCE
 import platform.AudioKit.OHAudio.AUDIOSTREAM_INTERRUPT_HINT_DUCK
 import platform.AudioKit.OHAudio.AUDIOSTREAM_INTERRUPT_HINT_PAUSE
@@ -161,6 +177,7 @@ private val SUPPORTED_OHOS_SAMPLE_RATES = intArrayOf(
 
 class OhosAudioSinkFactory(
     private val onAudioEvent: ((OhosAudioEvent) -> Unit)? = null,
+    private val spatialization: () -> SystemSpatialization? = { null },
 ) : PcmF32SinkFactory {
     override val format = PcmFormat(48_000, 2)
     // 96k/192k 下系统回调缓冲可超过 8192 帧（实测 96kHz 约 8916 帧 / 92.88ms），留足空间。
@@ -188,7 +205,16 @@ class OhosAudioSinkFactory(
         format: PcmFormat,
         processPulled: (FloatArray, Int) -> Unit,
         onFailure: (Throwable) -> Unit,
-    ): PcmSink<FloatArray> = OhosAudioSink(format, maxCallbackFrames, processPulled, onFailure, onAudioEvent)
+    ): PcmSink<FloatArray> = open(format, false, processPulled, onFailure)
+
+    override fun open(
+        format: PcmFormat,
+        purePlayback: Boolean,
+        processPulled: (FloatArray, Int) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ): PcmSink<FloatArray> = OhosAudioSink(
+        format, maxCallbackFrames, processPulled, onFailure, onAudioEvent, purePlayback, spatialization,
+    )
 
     override fun describe(): AudioOutputInfo = describe(requestedSampleRate = format.sampleRate)
 
@@ -196,6 +222,7 @@ class OhosAudioSinkFactory(
         sampleRate = requestedSampleRate?.takeIf { it > 0 }?.let(::resolveSampleRate),
         channels = format.channels,
         streamActive = false,
+        spatialization = spatialization(),
     )
 }
 
@@ -204,6 +231,8 @@ private fun describeOhosOutput(
     channels: Int,
     streamActive: Boolean,
     bufferFrames: Int? = null,
+    spatialization: SystemSpatialization?,
+    systemEffectsDisabled: Boolean? = null,
 ): AudioOutputInfo {
     val route = queryPreferredOutputRoute(sampleRate)
     return AudioOutputInfo(
@@ -212,11 +241,37 @@ private fun describeOhosOutput(
         channels = channels,
         encoding = PcmEncoding.Float32,
         bufferFrames = bufferFrames,
-        deviceSampleRate = route.sampleRate,
+        preferredDevice = true,
+        directPlaybackSupported = if (streamActive && channels == 2 && sampleRate != null) {
+            supportsDirectFloatPcm(sampleRate)
+        } else null,
+        spatialization = spatialization,
+        systemEffectsDisabled = systemEffectsDisabled,
         device = route.device,
         streamActive = streamActive,
         supportedSampleRates = route.supportedRates,
     )
+}
+
+// API 19. Query the exact PCM format submitted by this sink, never an encoded passthrough profile.
+private fun supportsDirectFloatPcm(rate: Int): Boolean? = memScoped {
+    val manager = alloc<CPointerVar<OH_AudioStreamManager>>()
+    if (OH_AudioManager_GetAudioStreamManager(manager.ptr) != AUDIOCOMMON_RESULT_SUCCESS) return@memScoped null
+    val stream = alloc<OH_AudioStreamInfo>()
+    stream.samplingRate = rate
+    stream.channelLayout = CH_LAYOUT_STEREO
+    stream.encodingType = AUDIOSTREAM_ENCODING_TYPE_RAW
+    stream.sampleFormat = AUDIOSTREAM_SAMPLE_F32LE
+    val mode = alloc<OH_AudioStream_DirectPlaybackModeVar>()
+    val result = OH_AudioStreamManager_GetDirectPlaybackSupport(
+        manager.value ?: return@memScoped null, stream.ptr, AUDIOSTREAM_USAGE_MUSIC, mode.ptr,
+    )
+    if (result != AUDIOCOMMON_RESULT_SUCCESS) return@memScoped null
+    when (mode.value) {
+        AUDIOSTREAM_DIRECT_PLAYBACK_PCM_SUPPORTED -> true
+        AUDIOSTREAM_DIRECT_PLAYBACK_BITSTREAM_SUPPORTED, AUDIOSTREAM_DIRECT_PLAYBACK_NOT_SUPPORTED -> false
+        else -> null
+    }
 }
 
 private data class OhosRouteSnapshot(
@@ -323,6 +378,8 @@ private class OhosAudioSink(
     private val processPulled: (FloatArray, Int) -> Unit,
     private val onFailure: (Throwable) -> Unit,
     private val onAudioEvent: ((OhosAudioEvent) -> Unit)?,
+    private val purePlayback: Boolean,
+    private val spatialization: () -> SystemSpatialization?,
 ) : PcmSink<FloatArray> {
     private val ring = PcmRing(capacityFrames = maxOf(96_000, format.sampleRate * 2), channels = format.channels)
     private val scratch = FloatArray(maxCallbackFrames * format.channels)
@@ -331,7 +388,8 @@ private class OhosAudioSink(
     private var builder: CPointer<OH_AudioStreamBuilder>? = null
     private var renderer: CPointer<OH_AudioRenderer>? = null
     @Volatile
-    private var actualSampleRate: Int = format.sampleRate
+    private var actualSampleRate: Int? = null
+    private var systemEffectsDisabled: Boolean? = null
 
     @Volatile
     private var bufferFrames: Int? = null
@@ -407,6 +465,8 @@ private class OhosAudioSink(
         channels = format.channels,
         streamActive = true,
         bufferFrames = bufferFrames,
+        spatialization = spatialization(),
+        systemEffectsDisabled = systemEffectsDisabled,
     )
 
     override fun write(buffer: FloatArray, offsetSamples: Int, sampleCount: Int): Int {
@@ -484,6 +544,17 @@ private class OhosAudioSink(
             checkNotNull(out.value)
         }
         renderer = createdRenderer
+        // Best effort per stream. A rejected request must not break playback or appear successful.
+        if (purePlayback) OH_AudioRenderer_SetEffectMode(createdRenderer, EFFECT_NONE)
+        systemEffectsDisabled = memScoped {
+            val mode = alloc<OH_AudioStream_AudioEffectModeVar>()
+            if (OH_AudioRenderer_GetEffectMode(createdRenderer, mode.ptr) != AUDIOSTREAM_SUCCESS) return@memScoped null
+            when (mode.value) {
+                EFFECT_NONE -> true
+                EFFECT_DEFAULT -> false
+                else -> null
+            }
+        }
         // 建流后立即读取实际采样率并缓存，供 UI 线程安全读取。
         // Query and cache the active sample rate right after creation for thread-safe snapshots.
         actualSampleRate = memScoped {
@@ -491,7 +562,7 @@ private class OhosAudioSink(
             if (OH_AudioRenderer_GetSamplingRate(createdRenderer, out.ptr) == AUDIOSTREAM_SUCCESS && out.value > 0) {
                 out.value
             } else {
-                format.sampleRate
+                null
             }
         }
     }

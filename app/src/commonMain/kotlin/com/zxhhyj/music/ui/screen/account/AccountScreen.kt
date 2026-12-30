@@ -37,6 +37,8 @@ import com.zxhhyj.music.resources.account_password_minimum
 import com.zxhhyj.music.resources.account_user_id
 import com.zxhhyj.music.resources.auth_error_credential_unavailable
 import com.zxhhyj.music.resources.auth_error_http
+import com.zxhhyj.music.resources.auth_error_limited
+import com.zxhhyj.music.resources.auth_error_busy
 import com.zxhhyj.music.resources.auth_error_login_failed
 import com.zxhhyj.music.resources.auth_error_logout_failed
 import com.zxhhyj.music.resources.auth_error_missing_token
@@ -699,6 +701,10 @@ private fun CloudLibrarySection(userId: String, refreshSignal: Int = 0) {
 /** 认证失败类型的界面文案；服务端原始 message 仅作为补充信息展示。 / Localized copy for typed auth failures. */
 @Composable
 private fun AuthError.displayText(): String {
+    when (httpStatus) {
+        429 -> return stringResource(Res.string.auth_error_limited)
+        503 -> return stringResource(Res.string.auth_error_busy)
+    }
     val base = when (code) {
         AuthErrorCode.LOGIN_FAILED -> stringResource(Res.string.auth_error_login_failed)
         AuthErrorCode.REGISTER_FAILED -> stringResource(Res.string.auth_error_register_failed)

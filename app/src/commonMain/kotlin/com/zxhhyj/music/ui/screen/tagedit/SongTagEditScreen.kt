@@ -2,17 +2,12 @@ package com.zxhhyj.music.ui.screen.tagedit
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import com.zxhhyj.ui.basic.LinearProgressIndicator
-import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.basic.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,23 +22,20 @@ import com.kyant.shapes.RoundedRectangle
 import com.zxhhyj.music.domain.library.MediaDownloadController
 import com.zxhhyj.music.domain.library.TagEditOutcome
 import com.zxhhyj.music.domain.library.TagEditingService
-import com.zxhhyj.sae.domain.model.media.DownloadState
-import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
-import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.music.domain.model.song.storageKey
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.tag_edit_cloud_hint
 import com.zxhhyj.music.resources.tag_edit_downloading
 import com.zxhhyj.music.resources.tag_edit_failed
+import com.zxhhyj.music.resources.tag_edit_file_path
+import com.zxhhyj.music.resources.tag_edit_file_size
 import com.zxhhyj.music.resources.tag_edit_save
 import com.zxhhyj.music.resources.tag_edit_saved
 import com.zxhhyj.music.resources.tag_edit_saved_cache_only
 import com.zxhhyj.music.resources.tag_edit_saving
-import com.zxhhyj.music.resources.tag_edit_file_path
-import com.zxhhyj.music.resources.tag_edit_file_size
 import com.zxhhyj.music.resources.tag_edit_section_file
-import com.zxhhyj.music.resources.tag_edit_source
 import com.zxhhyj.music.resources.tag_edit_section_tags
+import com.zxhhyj.music.resources.tag_edit_source
 import com.zxhhyj.music.resources.tag_edit_source_local
 import com.zxhhyj.music.resources.tag_edit_source_remote
 import com.zxhhyj.music.resources.tag_edit_title
@@ -56,19 +48,22 @@ import com.zxhhyj.music.resources.tag_field_genre
 import com.zxhhyj.music.resources.tag_field_lyrics
 import com.zxhhyj.music.resources.tag_field_title
 import com.zxhhyj.music.resources.unknown
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicListPage
 import com.zxhhyj.music.ui.navigation.BlockPageNavigationWhileActive
-
 import com.zxhhyj.music.ui.state.rememberComponentState
 import com.zxhhyj.music.ui.util.displayFilePath
 import com.zxhhyj.sae.data.media.metadata.MetadataPatch
-import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.basic.AppCenterTopBar
-import com.zxhhyj.ui.basic.AppScaffold
+import com.zxhhyj.sae.domain.model.media.DownloadState
+import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.ui.basic.AppTextField
+import com.zxhhyj.music.ui.component.MusicToast
+import com.zxhhyj.ui.basic.LinearProgressIndicator
 import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.basic.TextButton
+import com.zxhhyj.ui.theme.StarTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -123,7 +118,7 @@ fun SongTagEditScreen(
                 )
                 when (val outcome = TagEditingService.edit(songBean, patch)) {
                     is TagEditOutcome.Success -> {
-                        ComposeToast.postToast(
+                        MusicToast.success(
                             getString(
                                 if (outcome.cachedOnly) Res.string.tag_edit_saved_cache_only
                                 else Res.string.tag_edit_saved
@@ -155,199 +150,183 @@ fun SongTagEditScreen(
         }
     }
 
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(
-                title = { Text(stringResource(Res.string.tag_edit_title)) },
-                trailingActions = {
-                    TextButton(onClick = { save() }, enabled = !saving) {
-                        Text(
-                            text = stringResource(
-                                if (saving) Res.string.tag_edit_saving else Res.string.tag_edit_save
-                            ),
-                            color = if (saving) colors.onSurfaceDisabled else colors.primary,
-                        )
-                    }
-                },
-            )
+    MusicListPage(
+        title = stringResource(Res.string.tag_edit_title),
+        actions = {
+            TextButton(onClick = { save() }, enabled = !saving) {
+                Text(
+                    text = stringResource(if (saving) Res.string.tag_edit_saving else Res.string.tag_edit_save),
+                    color = if (saving) colors.onSurfaceDisabled else colors.primary,
+                )
+            }
         },
-    ) { insets ->
-        MusicLazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            scrollbarInsets = insets,
-            contentPadding = PaddingValues(
-                top = insets.calculateTopPadding(),
-                bottom = insets.calculateBottomPadding() +
-                    StarTheme.spacing.xxl,
-            ),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-        ) {
-            item(key = "header") {
-                RoundColumn {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppAsyncImage(
-                            modifier = Modifier
-                                .size(88.dp)
-                                .clip(RoundedRectangle(StarTheme.shapes.cornerRadius)),
-                            data = songBean.coverUrl,
-                        )
-                        Spacer(modifier = Modifier.width(StarTheme.spacing.lg))
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs),
-                        ) {
-                            Text(
-                                text = songBean.songName,
-                                color = colors.onSurface,
-                                style = StarTheme.typography.body,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = songBean.artistName ?: stringResource(Res.string.unknown),
-                                color = colors.onSurfaceVariant,
-                                style = StarTheme.typography.caption,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = songBean.albumName.orEmpty(),
-                                color = colors.onSurfaceVariant,
-                                style = StarTheme.typography.caption,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (remote && downloadState !is DownloadState.Cached) {
-                item(key = "download") {
-                    RoundColumn {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-                        ) {
-                            when (val state = downloadState) {
-                                is DownloadState.Downloading -> {
-                                    LinearProgressIndicator(
-                                        progress = state.fraction ?: 0f,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = colors.primary,
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.tag_edit_downloading) +
-                                            state.fraction?.let { " ${(it * 100).toInt()}%" }.orEmpty(),
-                                        color = colors.onSurfaceVariant,
-                                        style = StarTheme.typography.caption,
-                                    )
-                                }
-
-                                DownloadState.NotCached, is DownloadState.Failed -> {
-                                    Text(
-                                        text = stringResource(Res.string.tag_edit_cloud_hint),
-                                        color = colors.onSurfaceVariant,
-                                        style = StarTheme.typography.caption,
-                                    )
-                                }
-
-                                DownloadState.Cached -> Unit
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "tags") {
-                RoundColumn {
+        extraBottom = StarTheme.spacing.xxl,
+        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+    ) {
+        item(key = "header") {
+            RoundColumn {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppAsyncImage(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedRectangle(StarTheme.shapes.cornerRadius)),
+                        data = songBean.coverUrl,
+                    )
+                    Spacer(modifier = Modifier.width(StarTheme.spacing.lg))
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs),
                     ) {
                         Text(
-                            text = stringResource(Res.string.tag_edit_section_tags),
+                            text = songBean.songName,
                             color = colors.onSurface,
                             style = StarTheme.typography.body,
-                        )
-                        TagField(
-                            value = title,
-                            onValueChange = { title = it },
-                            label = stringResource(Res.string.tag_field_title),
-                        )
-                        TagField(
-                            value = artist,
-                            onValueChange = { artist = it },
-                            label = stringResource(Res.string.tag_field_artist),
-                        )
-                        TagField(
-                            value = album,
-                            onValueChange = { album = it },
-                            label = stringResource(Res.string.tag_field_album),
-                        )
-                        TagField(
-                            value = genre,
-                            onValueChange = { genre = it },
-                            label = stringResource(Res.string.tag_field_genre),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(Res.string.tag_field_lyrics),
+                            text = songBean.artistName ?: stringResource(Res.string.unknown),
                             color = colors.onSurfaceVariant,
                             style = StarTheme.typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        AppTextField(
-                            value = lyrics,
-                            onValueChange = { lyrics = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 6,
-                            maxLines = 12,
+                        Text(
+                            text = songBean.albumName.orEmpty(),
+                            color = colors.onSurfaceVariant,
+                            style = StarTheme.typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
+        }
 
-            item(key = "file") {
+        if (remote && downloadState !is DownloadState.Cached) {
+            item(key = "download") {
                 RoundColumn {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
                     ) {
-                        Text(
-                            text = stringResource(Res.string.tag_edit_section_file),
-                            color = colors.onSurface,
-                            style = StarTheme.typography.body,
-                        )
-                        InfoRow(
-                            label = stringResource(Res.string.tag_edit_source),
-                            value = if (remote) stringResource(Res.string.tag_edit_source_remote)
-                            else stringResource(Res.string.tag_edit_source_local),
-                        )
-                        InfoRow(
-                            label = stringResource(Res.string.tag_edit_file_path),
-                            value = displayFilePath(songBean.data),
-                            maxLines = 2,
-                        )
-                        InfoRow(
-                            label = stringResource(Res.string.tag_edit_file_size),
-                            value = formatSize(songBean.size),
-                        )
+                        when (val state = downloadState) {
+                            is DownloadState.Downloading -> {
+                                LinearProgressIndicator(
+                                    progress = state.fraction ?: 0f,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.primary,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.tag_edit_downloading) +
+                                        state.fraction?.let { " ${(it * 100).toInt()}%" }.orEmpty(),
+                                    color = colors.onSurfaceVariant,
+                                    style = StarTheme.typography.caption,
+                                )
+                            }
+
+                            DownloadState.NotCached, is DownloadState.Streaming, is DownloadState.Failed -> {
+                                Text(
+                                    text = stringResource(Res.string.tag_edit_cloud_hint),
+                                    color = colors.onSurfaceVariant,
+                                    style = StarTheme.typography.caption,
+                                )
+                            }
+
+                            DownloadState.Cached -> Unit
+                        }
                     }
                 }
             }
+        }
 
-            error?.let { message ->
-                item(key = "error") {
+        item(key = "tags") {
+            RoundColumn {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
+                ) {
                     Text(
-                        text = message,
-                        color = colors.error,
+                        text = stringResource(Res.string.tag_edit_section_tags),
+                        color = colors.onSurface,
+                        style = StarTheme.typography.body,
+                    )
+                    TagField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = stringResource(Res.string.tag_field_title),
+                    )
+                    TagField(
+                        value = artist,
+                        onValueChange = { artist = it },
+                        label = stringResource(Res.string.tag_field_artist),
+                    )
+                    TagField(
+                        value = album,
+                        onValueChange = { album = it },
+                        label = stringResource(Res.string.tag_field_album),
+                    )
+                    TagField(
+                        value = genre,
+                        onValueChange = { genre = it },
+                        label = stringResource(Res.string.tag_field_genre),
+                    )
+                    Text(
+                        text = stringResource(Res.string.tag_field_lyrics),
+                        color = colors.onSurfaceVariant,
                         style = StarTheme.typography.caption,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = StarTheme.spacing.lg),
+                    )
+                    AppTextField(
+                        value = lyrics,
+                        onValueChange = { lyrics = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 6,
+                        maxLines = 12,
                     )
                 }
+            }
+        }
+
+        item(key = "file") {
+            RoundColumn {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.tag_edit_section_file),
+                        color = colors.onSurface,
+                        style = StarTheme.typography.body,
+                    )
+                    InfoRow(
+                        label = stringResource(Res.string.tag_edit_source),
+                        value = if (remote) stringResource(Res.string.tag_edit_source_remote)
+                        else stringResource(Res.string.tag_edit_source_local),
+                    )
+                    InfoRow(
+                        label = stringResource(Res.string.tag_edit_file_path),
+                        value = displayFilePath(songBean.data),
+                        maxLines = 2,
+                    )
+                    InfoRow(
+                        label = stringResource(Res.string.tag_edit_file_size),
+                        value = formatSize(songBean.size),
+                    )
+                }
+            }
+        }
+
+        error?.let { message ->
+            item(key = "error") {
+                Text(
+                    text = message,
+                    color = colors.error,
+                    style = StarTheme.typography.caption,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = StarTheme.spacing.lg),
+                )
             }
         }
     }

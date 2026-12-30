@@ -31,11 +31,6 @@ val (resolvedAppBuildVersion, resolvedAppBuildVersionCode) = run {
             ?.takeIf { it.startsWith("client-v") || it.startsWith("v") }
             ?.let(::normalizeReleaseVersion)
             ?.takeIf { semverPattern.matches(it) }
-        ?: providers.environmentVariable("CNB_BRANCH").orNull
-            ?.trim()
-            ?.takeIf { it.startsWith("client-v") }
-            ?.let(::normalizeReleaseVersion)
-            ?.takeIf { semverPattern.matches(it) }
         ?: defaultVersionName
 
     require(Regex("""^[0-9A-Za-z._+-]+$""").matches(versionName)) {

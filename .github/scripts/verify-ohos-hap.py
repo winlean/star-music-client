@@ -43,7 +43,7 @@ def verify(path):
             require("AArch64" in header and "ELF64" in header, f"Wrong ABI for {name}")
         expected = {
             "MainArkUIViewController", "StarMediaBridgeReady", "StarMediaPickResult",
-            "StarSystemBridgeReady", "StarMediaSessionCommand", "StarFlushPendingWrites",
+            "StarSystemBridgeReady", "StarSpatialAudioStatus", "StarMediaSessionCommand", "StarFlushPendingWrites",
             "StarOpenExternalUri", "StarIapBridgeReady", "StarIapResult",
         }
         imports = symbols(Path(tmp) / "libentry.so", imports=True)

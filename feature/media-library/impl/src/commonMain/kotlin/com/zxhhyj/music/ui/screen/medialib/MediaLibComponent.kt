@@ -1,6 +1,9 @@
 package com.zxhhyj.music.ui.screen.medialib
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import com.zxhhyj.music.domain.settings.LibraryHomeLayout
+import com.zxhhyj.music.domain.settings.LibraryView
 import androidx.compose.runtime.Stable
 import com.zxhhyj.music.ui.navigation.AppBackHandler
 import com.zxhhyj.music.ui.selection.MediaSelectionScope
@@ -20,6 +23,11 @@ class MediaLibComponent(
 
     /** 列表滚动位置；由组件持有，Composable 不再自己 remember。/ List scroll position owned by the component, no longer remembered by the composable. */
     val listState: LazyListState = LazyListState()
+    internal var lastLayout: LibraryHomeLayout? = null
+    private val grids = mutableMapOf<LibraryView, LazyGridState>()
+
+    internal fun gridState(view: LibraryView): LazyGridState =
+        grids.getOrPut(view) { LazyGridState() }
 
     /** 选择模式作用域：同一时间只有当前列表可以处于选择模式。/ Selection scope: at most one list is in selection mode at a time. */
     val selectionScope: String = SelectionScope
@@ -48,8 +56,8 @@ class MediaLibComponent(
     }
 
     /** 滚动到列表顶部。/ Scroll the list to the top. */
-    suspend fun scrollToTop() {
-        listState.scrollToItem(0)
+    suspend fun scrollToTop(view: LibraryView = LibraryView.Songs) {
+        if (view == LibraryView.Songs) listState.scrollToItem(0) else gridState(view).scrollToItem(0)
     }
 
     /** 释放组件；宿主销毁时调用。/ Release the component; invoked when the host is disposed. */

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -69,9 +70,9 @@ fun MusicLazyColumn(
 fun MusicAdaptiveGrid(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    state: LazyGridState = rememberLazyGridState(),
     content: LazyGridScope.() -> Unit,
 ) {
-    val state = rememberLazyGridState()
     // 保持 StarAdaptiveGrid 的自适应列宽与间距，同时让网格使用与列表相同的 fling。
     val layout = currentAdaptiveLayout
     val gap = Arrangement.spacedBy(layout.gridGap.dp)

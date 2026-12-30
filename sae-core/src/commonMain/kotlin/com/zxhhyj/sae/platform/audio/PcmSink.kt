@@ -70,4 +70,12 @@ interface PcmF32SinkFactory {
         processPulled: (FloatArray, Int) -> Unit,
         onFailure: (Throwable) -> Unit,
     ): PcmSink<FloatArray> = open(processPulled, onFailure)
+
+    /** Configure the platform renderer for the same stream as the application DSP bypass. */
+    fun open(
+        format: PcmFormat,
+        purePlayback: Boolean,
+        processPulled: (FloatArray, Int) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ): PcmSink<FloatArray> = open(format, processPulled, onFailure)
 }

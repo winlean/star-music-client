@@ -72,7 +72,8 @@ object MediaLibraryController {
     private val cloudSyncLock = Mutex()
 
     /** 远端歌词缓存；key 用 sourceId+itemKey，null 表示这次查过但确实没有。 / Remote lyrics cache. */
-    private val lyricsCache = mutableMapOf<String, String?>()
+    private const val MAX_CACHED_LYRICS = 32
+    private val lyricsCache = linkedMapOf<Pair<String, Long>, String?>()
     private val lyricsLock = Mutex()
     private var runtimeScope: CoroutineScope? = null
     private var observation: Job? = null
@@ -324,14 +325,17 @@ object MediaLibraryController {
      */
     suspend fun lyricsFor(song: SongBean): String? {
         song.lyric?.takeIf { it.isNotBlank() }?.let { return it }
-        val key = song.storageKey()
+        val key = song.storageKey() to song.dateModified
         lyricsLock.withLock { if (lyricsCache.containsKey(key)) return lyricsCache[key] }
         val ref = MediaItemRef(song.sourceId ?: LOCAL_MEDIA_SOURCE_ID, song.data)
         val text = when (val result = mediaEngine.lyrics(ref)) {
             is ProviderResult.Success -> result.value?.takeIf { it.isNotBlank() }
-            is ProviderResult.Failure -> null
+            is ProviderResult.Failure -> return null
         }
-        lyricsLock.withLock { lyricsCache[key] = text }
+        lyricsLock.withLock {
+            lyricsCache[key] = text
+            if (lyricsCache.size > MAX_CACHED_LYRICS) lyricsCache.remove(lyricsCache.keys.first())
+        }
         return text
     }
 

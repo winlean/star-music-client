@@ -1,15 +1,17 @@
 package com.zxhhyj.music.ui.screen.playlistcnt
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -19,22 +21,27 @@ import androidx.compose.ui.unit.sp
 import com.zxhhyj.music.domain.library.MediaReference
 import com.zxhhyj.music.domain.library.UnavailableReason
 import com.zxhhyj.music.domain.model.song.decodeSongKey
+import com.zxhhyj.music.feature.playlist.impl.PlaylistDetailViewModel
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.delete
 import com.zxhhyj.music.resources.ic_material_more_vert
 import com.zxhhyj.music.resources.ic_material_play_arrow
+import com.zxhhyj.music.resources.ic_material_playlist_play
 import com.zxhhyj.music.resources.ic_material_remove
+import com.zxhhyj.music.resources.no_playlist_songs
 import com.zxhhyj.music.resources.play_all
+import com.zxhhyj.music.resources.play_list
 import com.zxhhyj.music.resources.song_count
 import com.zxhhyj.music.resources.source_error_not_found
 import com.zxhhyj.music.resources.source_status_disabled
 import com.zxhhyj.music.resources.unknown
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.AppAsyncImage
+import com.zxhhyj.music.ui.component.EmptyContent
 import com.zxhhyj.music.ui.component.LibraryReadStatus
+import com.zxhhyj.music.ui.component.MusicLazyColumn
+import com.zxhhyj.music.ui.component.MusicPage
 import com.zxhhyj.music.ui.item.SongItem
 import com.zxhhyj.music.ui.model.UiState
-import com.zxhhyj.music.feature.playlist.impl.PlaylistDetailViewModel
 import com.zxhhyj.ui.basic.AppButton
 import com.zxhhyj.ui.basic.AppIconButton
 import com.zxhhyj.ui.basic.AppScaffold
@@ -59,7 +66,11 @@ fun PlayListCntScreen(
 ) {
     val state = viewModel.uiState.collectAsState().value
     if (state !is UiState.Content) {
-        LibraryReadStatus(state, viewModel::retryLoad)
+        MusicPage(stringResource(Res.string.play_list)) { insets ->
+            Box(Modifier.fillMaxSize().padding(insets)) {
+                LibraryReadStatus(state, viewModel::retryLoad)
+            }
+        }
         return
     }
 
@@ -104,7 +115,7 @@ fun PlayListCntScreen(
                     for ((status, count) in unavailableCounts) {
                         val countLabel = pluralStringResource(Res.plurals.song_count, count, count)
                         Text(
-                            text = "$countLabel 閳?${stringResource(status)}",
+                            text = "$countLabel · ${stringResource(status)}",
                             color = StarTheme.colors.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
@@ -121,6 +132,14 @@ fun PlayListCntScreen(
                 }
             }
         }) { insets ->
+        if (references.isEmpty()) {
+            EmptyContent(
+                modifier = Modifier.fillMaxSize().padding(insets),
+                title = stringResource(Res.string.no_playlist_songs),
+                icon = Res.drawable.ic_material_playlist_play,
+            )
+            return@AppScaffold
+        }
         MusicLazyColumn(
             modifier = Modifier.fillMaxSize(), contentPadding = insets) {
             groupedRoundColumn(references.withIndex().toList(), key = { "${it.index}:${it.value.key}" }) { _, row ->

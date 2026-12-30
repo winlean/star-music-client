@@ -33,19 +33,18 @@ class MediaLibraryViewModel(
 
     private val selectionScope: String = MediaSelectionScope.MediaLibrary
 
-    /** 可渲染歌曲列表。/ Renderable song list. */
+    private fun render(state: CatalogLoadState): UiState<List<SongBean>> = when (state) {
+        CatalogLoadState.Loading -> UiState.Loading
+        is CatalogLoadState.Failed -> UiState.Error(ErrorKind.Storage, state.detail)
+        CatalogLoadState.Ready -> UiState.Content(repository.songs())
+    }
+
     val uiState: StateFlow<UiState<List<SongBean>>> = repository.catalog
-        .map { state ->
-            when (state) {
-                CatalogLoadState.Loading -> UiState.Loading
-                is CatalogLoadState.Failed -> UiState.Error(ErrorKind.Storage, state.detail)
-                CatalogLoadState.Ready -> UiState.Content(repository.songs())
-            }
-        }
+        .map(::render)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = UiState.Loading,
+            initialValue = render(repository.currentState),
         )
 
     private val outputChannel = Channel<MediaLibraryOutput>(Channel.BUFFERED)
@@ -119,6 +118,12 @@ class MediaLibraryViewModel(
 
     fun openSingers() = outputChannel.trySend(MediaLibraryOutput.OpenSingers)
 
+
+    fun openAlbum(name: String) = outputChannel.trySend(MediaLibraryOutput.OpenAlbum(name))
+
+    fun openArtist(name: String) = outputChannel.trySend(MediaLibraryOutput.OpenArtist(name))
+
+    fun openHomeLayout() = outputChannel.trySend(MediaLibraryOutput.OpenHomeLayout)
 
     fun openLibrarySettings() = outputChannel.trySend(MediaLibraryOutput.OpenLibrarySettings)
 

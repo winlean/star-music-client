@@ -55,21 +55,18 @@ internal fun SongPanelSheet(
     val actions = LocalOverlayActions.current
     MusicLazyColumn {
         item {
-            ItemSpacer()
-        }
-        item {
             RoundColumn {
                 SongItem(
                     songBean = songBean,
+                    showMoreButton = false,
                     actions = {
                         Icon(
                             imageVector = vectorResource(Res.drawable.ic_material_keyboard_arrow_right),
                             contentDescription = null
                         )
                     },
-                    onClick = {
-                        actions.showSongMenu(songBean)
-                    })
+                    onClick = { actions.showSongMenu(songBean) },
+                )
             }
         }
         item {

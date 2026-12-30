@@ -5,6 +5,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
+import com.zxhhyj.sae.platform.audio.SystemSpatialization
 import com.zxhhyj.sae.platform.audio.AudioOutputDevice
 import com.zxhhyj.sae.platform.audio.AudioOutputDeviceType
 import com.zxhhyj.sae.platform.audio.AudioOutputInfo
@@ -42,7 +44,9 @@ class AndroidAudioSinkFactory : Pcm16SinkFactory {
 }
 
 /** Android 32 位浮点推送式输出工厂（保留 24 位无损细节，音效由播放器在写前整块处理）。 */
-class AndroidFloatAudioSinkFactory : PcmF32SinkFactory {
+class AndroidFloatAudioSinkFactory(
+    private val audioManager: AudioManager? = null,
+) : PcmF32SinkFactory {
     override val format = PcmFormat(nativeOutputSampleRate() ?: 48_000, 2)
     override val maxCallbackFrames = 2_048
     override val supportsCustomSampleRate = true
@@ -52,13 +56,20 @@ class AndroidFloatAudioSinkFactory : PcmF32SinkFactory {
         resolveAndroidSampleRate(requestedSampleRate, AudioFormat.ENCODING_PCM_FLOAT, format.sampleRate)
 
     override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
-        AndroidFloatSink(format)
+        AndroidFloatSink(format, audioManager, purePlayback = false)
 
     override fun open(
         format: PcmFormat,
         processPulled: (FloatArray, Int) -> Unit,
         onFailure: (Throwable) -> Unit,
-    ): PcmSink<FloatArray> = AndroidFloatSink(format)
+    ): PcmSink<FloatArray> = AndroidFloatSink(format, audioManager, purePlayback = false)
+
+    override fun open(
+        format: PcmFormat,
+        purePlayback: Boolean,
+        processPulled: (FloatArray, Int) -> Unit,
+        onFailure: (Throwable) -> Unit,
+    ): PcmSink<FloatArray> = AndroidFloatSink(format, audioManager, purePlayback)
 
     override fun describe(): AudioOutputInfo = describe(requestedSampleRate = format.sampleRate)
 
@@ -67,6 +78,7 @@ class AndroidFloatAudioSinkFactory : PcmF32SinkFactory {
         sampleRate = requestedSampleRate?.takeIf { it > 0 }?.let(::resolveSampleRate),
         channels = format.channels,
         encoding = PcmEncoding.Float32,
+        spatialization = audioManager.spatializationInfo(),
         deviceSampleRate = nativeOutputSampleRate(),
         supportedSampleRates = supportedAndroidSampleRates(AudioFormat.ENCODING_PCM_FLOAT),
     )
@@ -76,8 +88,10 @@ private abstract class BaseAndroidAudioSink<B : Any>(
     final override val format: PcmFormat,
     private val androidEncoding: Int,
     private val pcmEncoding: PcmEncoding,
+    private val audioManager: AudioManager? = null,
+    purePlayback: Boolean = false,
 ) : PcmSink<B> {
-    protected val track: AudioTrack = openTrack(format, androidEncoding)
+    protected val track: AudioTrack = openTrack(format, androidEncoding, purePlayback)
     protected var samplesWritten: Long = 0L
     private var started = false
     private val stateLock = Any()
@@ -106,6 +120,8 @@ private abstract class BaseAndroidAudioSink<B : Any>(
         return synchronized(stateLock) {
             if (closed) return@synchronized null
             runCatching {
+                val attributes = track.audioAttributes
+                val trackFormat = track.format
                 AudioOutputInfo(
                     backend = BACKEND,
                     sampleRate = track.sampleRate,
@@ -115,13 +131,18 @@ private abstract class BaseAndroidAudioSink<B : Any>(
                     deviceSampleRate = nativeOutputSampleRate(),
                     device = track.routedDevice?.toOutputDevice(),
                     streamActive = true,
+                    directPlaybackSupported = if (Build.VERSION.SDK_INT >= 33) runCatching {
+                        AudioManager.getDirectPlaybackSupport(trackFormat, attributes) !=
+                            AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED
+                    }.getOrNull() else null,
+                    spatialization = audioManager.spatializationInfo(attributes, trackFormat),
                     supportedSampleRates = supportedAndroidSampleRates(androidEncoding),
                 )
             }.getOrNull()
         }
     }
 
-    override fun close() = synchronized(stateLock) {
+    override fun close(): Unit = synchronized(stateLock) {
         if (closed) return
         closed = true
         runCatching { track.pause() }
@@ -141,8 +162,8 @@ private class AndroidPcm16Sink(format: PcmFormat) :
     }
 }
 
-private class AndroidFloatSink(format: PcmFormat) :
-    BaseAndroidAudioSink<FloatArray>(format, AudioFormat.ENCODING_PCM_FLOAT, PcmEncoding.Float32) {
+private class AndroidFloatSink(format: PcmFormat, audioManager: AudioManager?, purePlayback: Boolean) :
+    BaseAndroidAudioSink<FloatArray>(format, AudioFormat.ENCODING_PCM_FLOAT, PcmEncoding.Float32, audioManager, purePlayback) {
     override fun write(buffer: FloatArray, offsetSamples: Int, sampleCount: Int): Int {
         val written = track.write(buffer, offsetSamples, sampleCount, AudioTrack.WRITE_NON_BLOCKING)
         check(written >= 0) { "AudioTrack write failed: $written" }
@@ -166,7 +187,27 @@ private fun resolveAndroidSampleRate(requestedSampleRate: Int, encoding: Int, fa
     return if (minBuffer > 0) requestedSampleRate else fallbackRate
 }
 
-private fun openTrack(format: PcmFormat, encoding: Int): AudioTrack {
+// Android 13 added queries for the current route. Older direct-playback probes check all
+// connected devices and could incorrectly describe a disconnected listening path.
+private fun AudioManager?.spatializationInfo(
+    attributes: AudioAttributes? = null,
+    format: AudioFormat? = null,
+): SystemSpatialization? {
+    if (this == null || Build.VERSION.SDK_INT < 33) return null
+    return runCatching {
+        val spatial = spatializer
+        SystemSpatialization(
+            deviceSupported = spatial.isAvailable,
+            enabled = spatial.isEnabled,
+            formatSupported = if (attributes != null && format != null) {
+                runCatching { spatial.canBeSpatialized(attributes, format) }.getOrNull()
+            } else null,
+            excludedByApp = attributes?.spatializationBehavior == AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER,
+        )
+    }.getOrNull()
+}
+
+private fun openTrack(format: PcmFormat, encoding: Int, purePlayback: Boolean): AudioTrack {
     val channelMask = AudioFormat.CHANNEL_OUT_STEREO
     val minBuffer = AudioTrack.getMinBufferSize(format.sampleRate, channelMask, encoding)
     check(minBuffer > 0) { "Unsupported AudioTrack sample rate: ${format.sampleRate} (encoding=$encoding)" }
@@ -177,6 +218,11 @@ private fun openTrack(format: PcmFormat, encoding: Int): AudioTrack {
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .apply {
+                    if (purePlayback && Build.VERSION.SDK_INT >= 33) {
+                        setSpatializationBehavior(AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER)
+                    }
+                }
                 .build(),
         )
         .setAudioFormat(

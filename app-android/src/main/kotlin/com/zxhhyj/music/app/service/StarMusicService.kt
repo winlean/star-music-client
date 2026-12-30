@@ -224,7 +224,7 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
             }
         }.launchIn(serviceScope)
         PlayerManager.progress.onEach {
-            mStarMusicNotification?.setPosition(it, SettingRepository.PlaybackSpeed.coerceIn(0.5f, 4f))
+            mStarMusicNotification?.setPosition(it, SettingRepository.EffectivePlaybackSpeed)
         }.launchIn(serviceScope)
         PlayerManager.duration.onEach {
             mStarMusicNotification?.setDuration(it.toLong())
@@ -240,7 +240,7 @@ class StarMusicService : LifecycleService(), AudioFocusUtils.OnAudioFocusChangeL
             }
             .launchIn(serviceScope)
         PlayerManager.pause.onEach { paused ->
-            mStarMusicNotification?.setPlaying(paused, SettingRepository.PlaybackSpeed.coerceIn(0.5f, 4f))
+            mStarMusicNotification?.setPlaying(paused, SettingRepository.EffectivePlaybackSpeed)
             refreshMediaNotifications()
 
             if (!paused) {

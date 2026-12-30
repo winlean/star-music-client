@@ -1,5 +1,6 @@
 package com.zxhhyj.music.domain.library
 
+import com.zxhhyj.music.di.browseState
 import com.zxhhyj.sae.domain.model.media.AudioMetadata
 import com.zxhhyj.sae.domain.model.media.LocalMediaSource
 import com.zxhhyj.sae.domain.model.media.MediaItem
@@ -49,6 +50,32 @@ class MediaCatalogTest {
         assertEquals(UnavailableReason.ItemMissing, assertIs<MediaReference.Unavailable>(references[3]).reason)
         assertEquals(UnavailableReason.SourceMissing, assertIs<MediaReference.Unavailable>(references[5]).reason)
         assertEquals(listOf(edited, short, edited).map(MediaItem::toSongBean), catalog.resolveReferences(keys))
+    }
+
+    @Test
+    fun restoredAccountDoesNotExposeAnIntermediateEmptyCatalog() {
+        val localOnly = MediaCatalogState.Ready(MediaCatalog.Empty)
+        assertEquals(CatalogLoadState.Loading, localOnly.browseState(restoringCloud = true))
+        assertEquals(CatalogLoadState.Ready, localOnly.browseState(restoringCloud = false))
+        val failure = MediaCatalogState.Failed(IllegalStateException("storage"))
+        assertEquals(CatalogLoadState.Failed("storage"), failure.browseState(restoringCloud = true))
+    }
+
+    @Test
+    fun visibleSongsAreNotDelayedByCloudRestoreAndRetainStableSort() {
+        val tracks = listOf(track(remote.id, "1", "中"), track(remote.id, "2", "安"), track(remote.id, "3", "安"))
+        fun ordered(reverse: Boolean) = MediaCatalog.build(
+            sources = listOf(remote),
+            items = mapOf(remote.id to tracks),
+            hiddenSongs = emptyList(),
+            sort = SongSortEnum.SONG_NAME,
+            descending = reverse,
+            excludeShortSongs = false,
+        )
+        val catalog = ordered(false)
+        assertEquals(CatalogLoadState.Ready, MediaCatalogState.Ready(catalog).browseState(restoringCloud = true))
+        assertEquals(listOf("2", "3", "1"), catalog.songs.map { it.data })
+        assertEquals(listOf("1", "3", "2"), ordered(true).songs.map { it.data })
     }
 
     private fun track(sourceId: String, key: String, title: String, parent: String = "/music", duration: Long = 100_000) =

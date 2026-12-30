@@ -33,7 +33,11 @@ import com.zxhhyj.music.platform.platformLocalStoreCapabilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
@@ -85,11 +89,16 @@ internal fun createRuntimePlan(
     )
 }
 
+// The local source list intentionally excludes account-bound sources until validation.
+private val restoringCloudLibrary = MutableStateFlow(false)
+internal val cloudLibraryRestorePending = restoringCloudLibrary.asStateFlow()
+
 private val settingsStartup = RuntimeStartup(StartupPipeline.SETTINGS, StartupOrder.Settings) {
     PlatformLog.d("Startup", "settings: database start")
     graph.database.initialize()
     PlatformLog.d("Startup", "settings: database done")
     preloadKeyValueStores()
+    restoringCloudLibrary.value = StarMusicAuthRepository.storedSession != null
     PlatformLog.d("Startup", "settings: key-value preload done")
     graph.player.restoreAudioSettings()
 }
@@ -126,12 +135,14 @@ private val localHooksPrepare: RuntimeContext.() -> Unit = {
 }
 
 private val authStartup = RuntimeStartup(StartupPipeline.AUTH, StartupOrder.Auth) {
-    graph.auth.restoreSession()
-    // 监听必须在游客启动时就建立：之后任何一次登录/切换/退出都要再次同步，
-    // 而不是只在启动瞬间已登录才监听。 / The observer must exist for guest starts too, so
-    // any later login, switch, or logout still re-synchronizes the cloud library.
-    // 云曲库刷新联网在后台进行：本地索引和缓存目录先可用，播放恢复不必等整库扫描结束。
-    startCloudLibrarySyncObserver(scope)
+    try {
+        graph.auth.restoreSession()
+        // Always observe subsequent logins, even for guests. Do not block playback on a full scan.
+        startCloudLibrarySyncObserver(scope).invokeOnCompletion { restoringCloudLibrary.value = false }
+    } catch (error: Throwable) {
+        restoringCloudLibrary.value = false
+        throw error
+    }
 }
 
 /**
@@ -164,19 +175,24 @@ internal fun startCloudLibrarySyncObserver(
             // 游客冷启动的初始空身份不触发同步；之后的退出（再次变为空）必须同步清理。
             if (initial) {
                 initial = false
-                if (identity.subject == null) return@collectLatest
+                if (identity.subject == null) {
+                    initialSync.complete(Unit)
+                    return@collectLatest
+                }
             }
             try {
                 sync()
             } catch (cancelled: CancellationException) {
+                // A timeout inside sync is terminal for this attempt, cancellation by collectLatest is not.
+                if (currentCoroutineContext().isActive) initialSync.complete(Unit)
                 throw cancelled
             } catch (error: Exception) {
                 PlatformLog.e("CloudLibrary", "Unable to synchronize cloud library", error)
-            } finally {
-                initialSync.complete(Unit)
             }
+            // A superseded identity cancels the old sync. Wait for the replacement to settle.
+            initialSync.complete(Unit)
         }
-    }
+    }.invokeOnCompletion { initialSync.complete(Unit) }
     return initialSync
 }
 
@@ -185,6 +201,7 @@ internal fun startCloudLibrarySyncObserver(
 // and the backend module can sit below :core.
 private val playbackTuningPrepare: RuntimeContext.() -> Unit = {
     SaeRuntime.playbackHooks.tuning = PlaybackTuning(
+        purePlayback = { graph.settingsRepository.PurePlayback },
         crossfadeEnabled = { graph.settingsRepository.EnableCrossfade },
         crossfadeDurationMs = { graph.settingsRepository.CrossfadeDurationMs },
         outputSampleRate = { graph.settingsRepository.OutputSampleRate.takeIf { it > 0 } },

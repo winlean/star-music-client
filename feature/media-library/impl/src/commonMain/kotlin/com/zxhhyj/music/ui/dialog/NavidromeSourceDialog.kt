@@ -40,7 +40,7 @@ import com.zxhhyj.sae.util.StableHash
 import com.zxhhyj.ui.basic.AppAlertDialog
 import com.zxhhyj.ui.basic.AppOutlinedTextField
 import com.zxhhyj.ui.basic.Button
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
 import kotlinx.coroutines.launch
@@ -158,7 +158,7 @@ fun NavidromeSourceDialog(
                                 if (!runSourceChange { MediaLibraryController.addSource(candidate) }) return@launch
                                 val result = MediaLibraryController.scan(candidate.id)
                                 if (result is ScanResult.Committed) {
-                                    ComposeToast.postToast(getString(Res.string.settings_saved))
+                                    MusicToast.success(getString(Res.string.settings_saved))
                                 } else {
                                     postScanFeedback(result)
                                 }
@@ -166,7 +166,7 @@ fun NavidromeSourceDialog(
                             } else {
                                 when (val test = MediaLibraryController.testSource(candidate)) {
                                     is ProviderResult.Failure ->
-                                        ComposeToast.postToast(providerErrorToastText(test.error))
+                                        MusicToast.failure(providerErrorToastText(test.error))
 
                                     is ProviderResult.Success -> {
                                         if (!runSourceChange { MediaLibraryController.addSource(candidate) }) {
@@ -178,7 +178,7 @@ fun NavidromeSourceDialog(
                                                 baseUrl = ""
                                                 username = ""
                                                 password = ""
-                                                ComposeToast.postToast(getString(Res.string.navidrome_added))
+                                                MusicToast.success(getString(Res.string.navidrome_added))
                                             }
 
                                             else -> postScanFeedback(result)

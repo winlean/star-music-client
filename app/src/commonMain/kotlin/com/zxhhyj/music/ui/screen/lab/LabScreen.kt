@@ -1,42 +1,20 @@
 package com.zxhhyj.music.ui.screen.lab
-import androidx.compose.foundation.layout.fillMaxSize
+
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.ui.Modifier
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.lab
+import com.zxhhyj.music.ui.component.MusicListPage
 import com.zxhhyj.music.ui.feature.SettingsRow
-import com.zxhhyj.ui.basic.AppCenterTopBar
-import com.zxhhyj.ui.basic.AppScaffold
+import com.zxhhyj.music.ui.feature.SettingsRows
 import com.zxhhyj.ui.basic.RoundColumn
-import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.basic.item.ItemDivider
 import org.jetbrains.compose.resources.stringResource
 
 /** 渲染已安装的实验室设置。 / Renders the installed lab settings. */
 @Composable
 internal fun LabScreen(rows: List<SettingsRow>) {
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(title = { Text(text = stringResource(Res.string.lab)) })
-        },
-    ) { insets ->
-        MusicLazyColumn(
-            modifier = Modifier.fillMaxSize(), contentPadding = insets) {
-            if (rows.isNotEmpty()) {
-                item {
-                    RoundColumn {
-                        rows.sortedBy { it.order }.forEachIndexed { index, row ->
-                            key(row.id) {
-                                if (index > 0) ItemDivider()
-                                row.content()
-                            }
-                        }
-                    }
-                }
-            }
+    MusicListPage(stringResource(Res.string.lab)) {
+        if (rows.isNotEmpty()) {
+            item { RoundColumn { SettingsRows(rows.sortedBy { it.order }) } }
         }
     }
 }

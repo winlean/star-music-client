@@ -7,7 +7,8 @@ import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_material_folder
 import com.zxhhyj.music.resources.ic_material_insert_drive_file
 import com.zxhhyj.music.resources.ic_material_refresh
-import com.zxhhyj.music.resources.ic_material_source
+import com.zxhhyj.music.resources.ic_material_cloud_download
+import com.zxhhyj.music.resources.ic_material_link
 import com.zxhhyj.music.resources.local_import_directory
 import com.zxhhyj.music.resources.local_import_directory_hint
 import com.zxhhyj.music.resources.local_import_files
@@ -17,7 +18,7 @@ import com.zxhhyj.music.resources.refresh_local_media_lib
 import com.zxhhyj.music.resources.navidrome_sign_in_hint
 import com.zxhhyj.music.resources.source_provider_navidrome
 import com.zxhhyj.music.resources.star_music_cloud
-import com.zxhhyj.music.resources.star_music_cloud_sign_in_hint
+import com.zxhhyj.music.resources.media_add_cloud_hint
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -68,7 +69,8 @@ private fun com.zxhhyj.sae.data.media.provider.SourceActionDescriptor.icon() = w
     SourceActionKind.SCAN -> Res.drawable.ic_material_refresh
     SourceActionKind.IMPORT_FILES -> Res.drawable.ic_material_insert_drive_file
     SourceActionKind.IMPORT_DIRECTORY -> Res.drawable.ic_material_folder
-    SourceActionKind.CONFIGURE -> Res.drawable.ic_material_source
+    SourceActionKind.CONFIGURE ->
+        if (formId == "star-music-cloud") Res.drawable.ic_material_cloud_download else Res.drawable.ic_material_link
 }
 
 private fun com.zxhhyj.sae.data.media.provider.SourceActionDescriptor.subtitle(): @Composable () -> String =
@@ -79,7 +81,7 @@ private fun com.zxhhyj.sae.data.media.provider.SourceActionDescriptor.subtitle()
         SourceActionKind.IMPORT_DIRECTORY -> { { stringResource(Res.string.local_import_directory_hint) } }
         SourceActionKind.CONFIGURE -> {
             val resource = when (formId) {
-                "star-music-cloud" -> Res.string.star_music_cloud_sign_in_hint
+                "star-music-cloud" -> Res.string.media_add_cloud_hint
                 "navidrome" -> Res.string.navidrome_sign_in_hint
                 // 未知表单在 toUiKind 里已过滤，不会走到这里。 / Unknown forms are filtered out in toUiKind.
                 else -> Res.string.navidrome_sign_in_hint

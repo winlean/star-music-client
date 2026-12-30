@@ -22,6 +22,7 @@ data class PcmFormat(
 interface AudioDecoder : AutoCloseable {
     val format: PcmFormat
     val durationMs: Long
+    val sourceInfo: AudioSourceInfo? get() = null
 
     /** 曲目的回放增益（dB，已做峰值防削波）；无标签时为 null。 / Track ReplayGain in dB; null when absent. */
     val replayGainDb: Float? get() = null

@@ -1,13 +1,15 @@
 package com.zxhhyj.sae.platform
 
+import com.zxhhyj.ffmpeg.AVFormatContext
 import com.zxhhyj.ffmpeg.FFmpeg
+import com.zxhhyj.sae.platform.audio.AudioSourceInfo
 import com.zxhhyj.sae.platform.audio.AudioDecoderInfo
 
 /**
  * FFmpeg 音频后端的能力目录，Android 与 HarmonyOS 解码器共用。
  *
  * `com.zxhhyj:ffmpeg` 没有公开枚举已编译解码器的 API，所以编码与容器列表与 ffmpeg 仓库
- * `.cnb/scripts/ci/ffmpeg-native.sh` 中的 `--enable-decoder` / `--enable-demuxer` 保持一致；
+ * `ffmpeg-native.sh` 中的 `--enable-decoder` / `--enable-demuxer` 保持一致。
  * 升级原生库并调整裁剪配置时需要同步这里。
  *
  * Capability catalog shared by the Android and HarmonyOS FFmpeg decoders. The
@@ -60,4 +62,15 @@ internal object FfmpegDecoderCatalog {
     /** 原生库报告的版本可能带 git 标签前缀，如 `n9.1`。 / Native versions may carry a git tag prefix such as `n9.1`. */
     internal fun displayVersion(version: String): String =
         if (version.length > 1 && version[0] == 'n' && version[1].isDigit()) version.substring(1) else version
+}
+
+/** Capture on the decoder thread once, never query a live FFmpeg context from the UI. */
+internal fun AVFormatContext.audioSourceInfo(): AudioSourceInfo? = bestAudioStream?.let { index ->
+    val codec = stream(index).codecParameters
+    AudioSourceInfo(
+        codec = codec.codecName?.takeIf { it.isNotBlank() },
+        sampleRate = codec.sampleRate.takeIf { it > 0 },
+        bitsPerSample = codec.bitsPerSample.takeIf { it > 0 },
+        channels = codec.channels.takeIf { it > 0 },
+    )
 }

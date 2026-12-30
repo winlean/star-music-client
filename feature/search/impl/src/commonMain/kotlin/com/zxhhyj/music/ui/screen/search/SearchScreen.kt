@@ -73,23 +73,21 @@ import com.zxhhyj.music.resources.search_remote_section
 import com.zxhhyj.music.resources.search_start_hint
 import com.zxhhyj.music.resources.search_tab_all
 import com.zxhhyj.music.resources.search_view_all
-import com.zxhhyj.music.resources.single
 import com.zxhhyj.music.resources.singer
-import com.zxhhyj.music.ui.component.MusicScrollableColumn
-import com.zxhhyj.music.ui.component.MusicAdaptiveGrid
+import com.zxhhyj.music.resources.single
+import com.zxhhyj.music.ui.component.LibraryPage
+import com.zxhhyj.music.ui.component.MusicItemGrid
 import com.zxhhyj.music.ui.component.MusicLazyColumn
-import com.zxhhyj.music.ui.component.LibraryReadStatus
+import com.zxhhyj.music.ui.component.MusicScrollableColumn
 import com.zxhhyj.music.ui.item.AlbumItem
 import com.zxhhyj.music.ui.item.AlbumSectionRow
 import com.zxhhyj.music.ui.item.ArtistItem
 import com.zxhhyj.music.ui.item.ArtistSectionRow
 import com.zxhhyj.music.ui.item.LocalMediaCatalog
 import com.zxhhyj.music.ui.item.SongItem
-import com.zxhhyj.music.ui.model.UiState
 import com.zxhhyj.music.ui.navigation.SearchScreenTabs
-import com.zxhhyj.ui.basic.AppCenterTopBar
+import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.ui.basic.AppIconButton
-import com.zxhhyj.ui.basic.AppScaffold
 import com.zxhhyj.ui.basic.AppSearchTextField
 import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.basic.Icon
@@ -99,7 +97,6 @@ import com.zxhhyj.ui.basic.groupedRoundColumn
 import com.zxhhyj.ui.theme.LocalAppWindowSize
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
-import com.zxhhyj.sae.domain.model.song.SongBean
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -131,131 +128,120 @@ fun SearchScreen(
     val remoteState = viewModel.remoteSearch.collectAsState().value
     val recentQueries = viewModel.recentQueries.collectAsState().value
 
-    if (state !is UiState.Content) {
-        LibraryReadStatus(state, viewModel::retryLoad)
-        return
-    }
+    LibraryPage(stringResource(Res.string.search), state, viewModel::retryLoad) { results, insets ->
+        val isCompact = LocalAppWindowSize.current.isCompact
+        val horizontalPadding = adaptiveContentHorizontalPadding
+        val layoutDirection = LocalLayoutDirection.current
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusRequester = remember { FocusRequester() }
 
-    val isCompact = LocalAppWindowSize.current.isCompact
-    val horizontalPadding = adaptiveContentHorizontalPadding
-    val layoutDirection = LocalLayoutDirection.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
-    val results = state.data
-
-    val remoteForQuery = remoteState.takeIf { it.query == query }
-    val remoteSongs = (remoteForQuery as? RemoteSearchState.Success)?.songs.orEmpty()
-    val localKeys = remember(results.songs) { results.songs.mapTo(HashSet()) { it.storageKey() } }
-    val remoteOnlySongs = remember(remoteSongs, localKeys) {
-        remoteSongs.filterNot { it.storageKey() in localKeys }.distinctBy { it.storageKey() }
-    }
-    val songs = remember(results.songs, remoteOnlySongs) { results.songs + remoteOnlySongs }
-    val albums = results.albums
-    val artists = results.artists
-    val remotePending = query.isNotEmpty() && (remoteForQuery == null || remoteForQuery is RemoteSearchState.Loading)
-    val remoteFailed = remoteForQuery is RemoteSearchState.Failed
-
-    val keyboardSongs = when (selectedTab) {
-        SearchResultTab.All -> if (query.isNotEmpty()) songs.take(ALL_TAB_PREVIEW_COUNT) else emptyList()
-        SearchResultTab.Single -> songs
-        else -> emptyList()
-    }
-    var highlightedIndex by remember(query, selectedTab) { mutableIntStateOf(-1) }
-
-    val catalog = LocalMediaCatalog.current
-
-    fun recordSearch() = viewModel.recordSearchHistory(searchKey)
-
-    fun playAt(globalIndex: Int) {
-        if (globalIndex !in songs.indices) return
-        recordSearch()
-        if (globalIndex < results.songs.size) {
-            viewModel.play(results.songs, globalIndex)
-        } else {
-            viewModel.play(remoteOnlySongs, globalIndex - results.songs.size)
+        val remoteForQuery = remoteState.takeIf { it.query == query }
+        val remoteSongs = (remoteForQuery as? RemoteSearchState.Success)?.songs.orEmpty()
+        val localKeys = remember(results.songs) { results.songs.mapTo(HashSet()) { it.storageKey() } }
+        val remoteOnlySongs = remember(remoteSongs, localKeys) {
+            remoteSongs.filterNot { it.storageKey() in localKeys }.distinctBy { it.storageKey() }
         }
-    }
+        val songs = remember(results.songs, remoteOnlySongs) { results.songs + remoteOnlySongs }
+        val albums = results.albums
+        val artists = results.artists
+        val remotePending = query.isNotEmpty() && (remoteForQuery == null || remoteForQuery is RemoteSearchState.Loading)
+        val remoteFailed = remoteForQuery is RemoteSearchState.Failed
 
-    fun playList(list: List<SongBean>) {
-        if (list.isEmpty()) return
-        recordSearch()
-        viewModel.play(list, 0)
-    }
+        val keyboardSongs = when (selectedTab) {
+            SearchResultTab.All -> if (query.isNotEmpty()) songs.take(ALL_TAB_PREVIEW_COUNT) else emptyList()
+            SearchResultTab.Single -> songs
+            else -> emptyList()
+        }
+        var highlightedIndex by remember(query, selectedTab) { mutableIntStateOf(-1) }
 
-    fun openAlbum(name: String) {
-        recordSearch()
-        viewModel.openAlbum(name)
-    }
+        val catalog = LocalMediaCatalog.current
 
-    fun openArtist(name: String) {
-        recordSearch()
-        viewModel.openArtist(name)
-    }
+        fun recordSearch() = viewModel.recordSearchHistory(searchKey)
 
-    fun submitFromKeyboard() {
-        if (highlightedIndex in keyboardSongs.indices) {
-            playAt(highlightedIndex)
-        } else if (query.isNotEmpty()) {
+        fun playAt(globalIndex: Int) {
+            if (globalIndex !in songs.indices) return
             recordSearch()
-        }
-        if (isCompact) {
-            focusManager.clearFocus()
-            keyboardController?.hide()
-        }
-    }
-
-    val keyHandler: (KeyEvent) -> Boolean = { event ->
-        if (event.type != KeyEventType.KeyDown) {
-            false
-        } else when {
-            (event.isCtrlPressed || event.isMetaPressed) && (event.key == Key.K || event.key == Key.F) -> {
-                focusRequester.requestFocus()
-                true
-            }
-
-            event.key == Key.DirectionDown && keyboardSongs.isNotEmpty() -> {
-                highlightedIndex = if (highlightedIndex < keyboardSongs.lastIndex) highlightedIndex + 1 else 0
-                true
-            }
-
-            event.key == Key.DirectionUp && keyboardSongs.isNotEmpty() -> {
-                highlightedIndex = if (highlightedIndex > 0) highlightedIndex - 1 else keyboardSongs.lastIndex
-                true
-            }
-
-            event.key == Key.Enter -> {
-                val handled = highlightedIndex in keyboardSongs.indices || query.isNotEmpty()
-                if (handled) submitFromKeyboard()
-                handled
-            }
-
-            event.key == Key.Escape && searchKey.isNotEmpty() -> {
-                searchKey = ""
-                true
-            }
-
-            else -> false
-        }
-    }
-
-    // 仅 Web 宽屏进入搜索页时自动聚焦，避免 Android / OHOS 平板误弹软键盘。
-    LaunchedEffect(isCompact, autoFocus) {
-        if (autoFocus && !isCompact) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Exception) {
-                // 页面尚未附上焦点目标时忽略，用户仍可点击输入框。 / The field may not be attached yet; tap still works.
+            if (globalIndex < results.songs.size) {
+                viewModel.play(results.songs, globalIndex)
+            } else {
+                viewModel.play(remoteOnlySongs, globalIndex - results.songs.size)
             }
         }
-    }
 
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(title = { Text(text = stringResource(Res.string.search)) })
-        },
-    ) { insets ->
+        fun playList(list: List<SongBean>) {
+            if (list.isEmpty()) return
+            recordSearch()
+            viewModel.play(list, 0)
+        }
+
+        fun openAlbum(name: String) {
+            recordSearch()
+            viewModel.openAlbum(name)
+        }
+
+        fun openArtist(name: String) {
+            recordSearch()
+            viewModel.openArtist(name)
+        }
+
+        fun submitFromKeyboard() {
+            if (highlightedIndex in keyboardSongs.indices) {
+                playAt(highlightedIndex)
+            } else if (query.isNotEmpty()) {
+                recordSearch()
+            }
+            if (isCompact) {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            }
+        }
+
+        val keyHandler: (KeyEvent) -> Boolean = { event ->
+            if (event.type != KeyEventType.KeyDown) {
+                false
+            } else when {
+                (event.isCtrlPressed || event.isMetaPressed) && (event.key == Key.K || event.key == Key.F) -> {
+                    focusRequester.requestFocus()
+                    true
+                }
+
+                event.key == Key.DirectionDown && keyboardSongs.isNotEmpty() -> {
+                    highlightedIndex = if (highlightedIndex < keyboardSongs.lastIndex) highlightedIndex + 1 else 0
+                    true
+                }
+
+                event.key == Key.DirectionUp && keyboardSongs.isNotEmpty() -> {
+                    highlightedIndex = if (highlightedIndex > 0) highlightedIndex - 1 else keyboardSongs.lastIndex
+                    true
+                }
+
+                event.key == Key.Enter -> {
+                    val handled = highlightedIndex in keyboardSongs.indices || query.isNotEmpty()
+                    if (handled) submitFromKeyboard()
+                    handled
+                }
+
+                event.key == Key.Escape && searchKey.isNotEmpty() -> {
+                    searchKey = ""
+                    true
+                }
+
+                else -> false
+            }
+        }
+
+        // 仅 Web 宽屏进入搜索页时自动聚焦，避免 Android / OHOS 平板误弹软键盘。
+        LaunchedEffect(isCompact, autoFocus) {
+            if (autoFocus && !isCompact) {
+                try {
+                    focusRequester.requestFocus()
+                } catch (_: Exception) {
+                    // 页面尚未附上焦点目标时忽略，用户仍可点击输入框。 / The field may not be attached yet; tap still works.
+                }
+            }
+        }
+
         val listPadding = PaddingValues(
             start = insets.calculateLeftPadding(layoutDirection) + horizontalPadding,
             top = StarTheme.spacing.xs,
@@ -502,26 +488,16 @@ fun SearchScreen(
                         SearchResultTab.Album -> if (albums.isEmpty()) {
                             SearchEmptyState()
                         } else {
-                            MusicAdaptiveGrid(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = listPadding,
-                            ) {
-                                items(items = albums, key = { "album-$it" }) { albumName ->
-                                    AlbumItem(albumName = albumName) { openAlbum(albumName) }
-                                }
+                            MusicItemGrid(albums, key = { "album-$it" }, padding = listPadding) { name ->
+                                AlbumItem(name) { openAlbum(name) }
                             }
                         }
 
                         SearchResultTab.Singer -> if (artists.isEmpty()) {
                             SearchEmptyState()
                         } else {
-                            MusicAdaptiveGrid(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = listPadding,
-                            ) {
-                                items(items = artists, key = { "artist-$it" }) { artistName ->
-                                    ArtistItem(artistName = artistName) { openArtist(artistName) }
-                                }
+                            MusicItemGrid(artists, key = { "artist-$it" }, padding = listPadding) { name ->
+                                ArtistItem(name) { openArtist(name) }
                             }
                         }
                     }

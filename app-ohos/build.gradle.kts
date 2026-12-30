@@ -32,11 +32,11 @@ allprojects {
         providers.gradleProperty("localMavenRepo").orNull?.let { maven(rootProject.file(it)) }
         maven(rootProject.file("../build/ohos-maven"))
         if (inCi) {
-            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "maven-central-google")
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "maven-central-google")
                 .forEach { maven(repoCatalog.getValue(it)) }
             mavenCentral()
         } else {
-            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
                 .forEach { maven(repoCatalog.getValue(it)) }
         }
     }

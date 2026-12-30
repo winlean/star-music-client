@@ -42,15 +42,15 @@ export function resolveAppVersion(repository: string): AppVersion {
 
     const envName = process.env.APP_VERSION_NAME?.trim();
     const envRelease = process.env.RELEASE_VERSION?.trim();
-    const envBranch = process.env.CNB_BRANCH?.trim();
+    const tag = process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME?.trim() : undefined;
 
     let versionName: string;
     if (envName) {
         versionName = envName;
     } else if (envRelease) {
         versionName = normalizeReleaseVersion(envRelease);
-    } else if (envBranch && envBranch.startsWith('client-v') && SEMVER_PATTERN.test(normalizeReleaseVersion(envBranch))) {
-        versionName = normalizeReleaseVersion(envBranch);
+    } else if (tag && (tag.startsWith('client-v') || tag.startsWith('v')) && SEMVER_PATTERN.test(normalizeReleaseVersion(tag))) {
+        versionName = normalizeReleaseVersion(tag);
     } else {
         versionName = readDefaultVersionName(repository);
     }

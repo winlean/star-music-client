@@ -12,7 +12,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
@@ -49,21 +53,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import kotlin.math.abs
 import com.kyant.shapes.RoundedRectangle
+import com.zxhhyj.music.domain.playback.lyrics.LyricsDocument
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_material_format_list_bulleted
 import com.zxhhyj.music.resources.ic_material_lyrics
-import com.zxhhyj.music.resources.ic_material_more_vert
 import com.zxhhyj.music.resources.img_nothing_cover_translucent
 import com.zxhhyj.music.resources.lyric
-import com.zxhhyj.music.resources.more
 import com.zxhhyj.music.resources.playback_queue
 import com.zxhhyj.music.ui.component.AppAsyncImage
-import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
+import com.zxhhyj.music.ui.media.PlaybackGeometry
+import com.zxhhyj.music.ui.media.displayLine
 import com.zxhhyj.sae.domain.model.song.SongBean
-import com.zxhhyj.ui.basic.AppIconButton
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.theme.StarTheme
+import com.zxhhyj.ui.theme.WindowWidthSizeClass
+import com.zxhhyj.ui.theme.calculateWindowSizeClass
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
@@ -71,7 +76,7 @@ import org.jetbrains.compose.resources.vectorResource
 /**
  * 手机/窄屏播放页：以播放器为根页面，底部只有「歌词 / 队列」两个入口；不再顶部放 Player/Lyric/Queue 三页签。
  *
- * 竖屏（[showArtwork] = true）采用单一封面实例在「大封面播放器」与「顶部小封面摘要」之间直接插值联动，
+ * 竖屏（[regularHeight] = true）采用单一封面实例在「大封面播放器」与「顶部小封面摘要」之间直接插值联动，
  * 参考 Apple Music 的阻尼弹簧物理与圆角/投影过渡，避免双图切换闪烁或生硬跳变。
  */
 @Composable
@@ -80,10 +85,13 @@ internal fun MobilePlaybackContent(
     state: PlaybackPageState,
     active: Boolean,
     gutter: Dp,
-    showArtwork: Boolean,
+    regularHeight: Boolean,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (showArtwork) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (regularHeight) {
             MobileArtworkLinkedStage(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 playback = playback,
@@ -92,36 +100,53 @@ internal fun MobilePlaybackContent(
                 gutter = gutter,
             )
         } else {
-            // 横屏等矮窗口省略封面，使用自然减速曲线切换信息区与歌词/队列。
+            // 矮窗口横向并排展示封面和控制区，窄窗口优先保留按钮。
             val naturalEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
             AnimatedContent(
                 targetState = state.compactTab == PlaybackTab.Player,
+                contentAlignment = Alignment.Center,
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                 transitionSpec = {
                     val toPlayer = targetState
-                    (fadeIn(tween(280, easing = naturalEase)) +
-                        slideInVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { h -> (h / 14) * if (toPlayer) -1 else 1 }) togetherWith
+                    (fadeIn(tween(150, easing = naturalEase)) +
+                        slideInVertically(tween(180, easing = naturalEase)) { h -> (h / 14) * if (toPlayer) -1 else 1 }) togetherWith
                         (fadeOut(tween(180, easing = naturalEase)) +
-                            slideOutVertically(tween(240, easing = naturalEase)) { h -> (h / 16) * if (toPlayer) 1 else -1 })
+                            slideOutVertically(tween(160, easing = naturalEase)) { h -> (h / 16) * if (toPlayer) 1 else -1 })
                 },
                 label = "playback_mobile_compact_height",
             ) { isPlayer ->
                 if (isPlayer) {
-                    Column(
+                    Row(
                         modifier = Modifier
+                            .widthIn(max = StarTheme.layout.playbackTwoPaneMinWidth)
                             .fillMaxSize()
                             .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md, Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xl),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MobileSongMetadata(playback.song)
-                        PlaybackProgress(playback, active)
-                        PlaybackControls(playback, active)
+                        if (calculateWindowSizeClass().widthSizeClass != WindowWidthSizeClass.Compact) {
+                            Box(Modifier.weight(PlaybackGeometry.minor), contentAlignment = Alignment.Center) {
+                                AppAsyncImage(
+                                    modifier = Modifier.aspectRatio(1f).clip(StarTheme.shapes.input),
+                                    data = playback.song?.coverUrl,
+                                    placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(PlaybackGeometry.major),
+                            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
+                        ) {
+                            MobileSongMetadata(playback.song)
+                            PlaybackProgress(playback, active)
+                            PlaybackControls(playback, active)
+                        }
                     }
                 } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = gutter, vertical = StarTheme.spacing.sm),
+                            .padding(horizontal = gutter * 2, vertical = StarTheme.spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
                     ) {
                         MobileSongHeader(playback.song)
@@ -164,11 +189,11 @@ private fun MobileArtworkLinkedStage(
     }
     val progress by animateFloatAsState(
         targetValue = if (isPlayer) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+        animationSpec = tween(230, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
         label = "mobile_artwork_link_progress",
     )
     val playScale by animateFloatAsState(
-        targetValue = if (playback.paused) 0.88f else 1f,
+        targetValue = if (playback.paused) PlaybackGeometry.pausedScale else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
         label = "mobile_artwork_play_scale",
     )
@@ -191,12 +216,16 @@ private fun MobileArtworkLinkedStage(
         val contentWidth = (maxWidth - gutter * 2).coerceAtLeast(0.dp)
         val contentHeight = (maxHeight - verticalPadding * 2).coerceAtLeast(0.dp)
         val largeAreaHeight = (contentHeight - controlsHeight).coerceAtLeast(smallSize)
-        val largeSize = minOf(contentWidth, contentHeight * 0.52f, largeAreaHeight - sectionGap)
+        val largeSize = PlaybackGeometry.artworkSize(contentWidth, contentHeight, largeAreaHeight - sectionGap)
             .coerceAtLeast(smallSize)
+        val inlineLyrics = (playback.lyrics as? LyricsDocument.Timed)?.takeIf {
+            PlaybackGeometry.hasRoomForLyrics(contentWidth, contentHeight, density.fontScale)
+        }
 
         val largeX = (maxWidth - largeSize) / 2f
-        val largeY = verticalPadding + ((largeAreaHeight - largeSize) / 2f).coerceAtLeast(0.dp)
-        val smallX = gutter
+        val largeY = verticalPadding + (largeAreaHeight - largeSize).coerceAtLeast(0.dp) / 2f
+        val smallX = gutter * 2
+        val detailWidth = (maxWidth - smallX * 2).coerceAtLeast(0.dp)
         val smallY = verticalPadding
 
         val arcDrop = minOf(28.dp, abs((largeY - smallY).value).dp * 0.22f)
@@ -209,9 +238,9 @@ private fun MobileArtworkLinkedStage(
         if (!isPlayer || detailsVisible) {
             Box(
                 modifier = Modifier
-                    .offset(x = gutter + smallSize + sectionGap, y = verticalPadding)
+                    .offset(x = smallX + smallSize + sectionGap, y = verticalPadding)
                     .size(
-                        width = (contentWidth - smallSize - sectionGap).coerceAtLeast(0.dp),
+                        width = (detailWidth - smallSize - sectionGap).coerceAtLeast(0.dp),
                         height = smallSize,
                     )
                     .graphicsLayer {
@@ -226,12 +255,12 @@ private fun MobileArtworkLinkedStage(
             // 歌词 / 队列内容区；内部仍保留左右滑动切换动画
             PlaybackDetails(
                 modifier = Modifier
-                    .offset(x = gutter, y = detailsTop)
-                    .size(width = contentWidth, height = detailsHeight)
+                    .offset(x = smallX, y = detailsTop)
+                    .size(width = detailWidth, height = detailsHeight)
                     .graphicsLayer {
                         val t = progress.coerceIn(0f, 1f)
-                        alpha = ((t - 0.12f) / 0.88f).coerceIn(0f, 1f)
-                        translationY = 28.dp.toPx() * (1f - t)
+                        alpha = t
+                        translationY = 12.dp.toPx() * (1f - t)
                     },
                 tab = if (!isPlayer) state.compactTab else lastDetailTab,
                 playback = playback,
@@ -252,9 +281,14 @@ private fun MobileArtworkLinkedStage(
                         alpha = (1f - t * 1.8f).coerceIn(0f, 1f)
                         translationY = 22.dp.toPx() * t
                     },
-                verticalArrangement = Arrangement.spacedBy(sectionGap),
+                verticalArrangement = Arrangement.spacedBy(if (contentHeight >= 680.dp) StarTheme.spacing.xl else sectionGap),
             ) {
-                MobileSongMetadata(playback.song)
+                PlaybackSongMetadata(playback.song)
+                if (inlineLyrics != null) {
+                    CurrentLyrics(playback, inlineLyrics, paused = !active || playback.paused) {
+                        state.select(PlaybackTab.Lyric)
+                    }
+                }
                 PlaybackProgress(playback, active)
                 PlaybackControls(playback, active)
             }
@@ -293,6 +327,44 @@ private fun MobileArtworkLinkedStage(
 }
 
 @Composable
+private fun CurrentLyrics(
+    playback: PlaybackSnapshot,
+    document: LyricsDocument.Timed,
+    paused: Boolean,
+    onOpen: () -> Unit,
+) {
+    val line by remember(document, playback.progress, paused) {
+        derivedStateOf { document.displayLine(playback.progress.value, paused) }
+    }
+    val label = stringResource(Res.string.lyric)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(StarTheme.shapes.input)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onOpen)
+            .heightIn(min = StarTheme.sizes.detailBadge),
+        verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xs, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = document.lines[line].text,
+            style = StarTheme.typography.bodyMedium,
+            color = StarTheme.colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        document.lines.getOrNull(line + 1)?.let { next ->
+            Text(
+                text = next.text,
+                style = StarTheme.typography.body,
+                color = StarTheme.colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun MobilePlaybackNavigation(
     selected: PlaybackTab,
     onSelect: (PlaybackTab) -> Unit,
@@ -309,7 +381,7 @@ private fun MobilePlaybackNavigation(
             modifier = Modifier.weight(1f),
             selected = selected == PlaybackTab.Lyric,
             icon = Res.drawable.ic_material_lyrics,
-            contentDescription = stringResource(Res.string.lyric),
+            label = stringResource(Res.string.lyric),
             onClick = {
                 if (selected == PlaybackTab.Lyric) onSelect(PlaybackTab.Player) else onSelect(PlaybackTab.Lyric)
             },
@@ -318,7 +390,7 @@ private fun MobilePlaybackNavigation(
             modifier = Modifier.weight(1f),
             selected = selected == PlaybackTab.Queue,
             icon = Res.drawable.ic_material_format_list_bulleted,
-            contentDescription = stringResource(Res.string.playback_queue),
+            label = stringResource(Res.string.playback_queue),
             onClick = {
                 if (selected == PlaybackTab.Queue) onSelect(PlaybackTab.Player) else onSelect(PlaybackTab.Queue)
             },
@@ -331,7 +403,7 @@ private fun MobilePlaybackTab(
     modifier: Modifier,
     selected: Boolean,
     icon: org.jetbrains.compose.resources.DrawableResource,
-    contentDescription: String,
+    label: String,
     onClick: () -> Unit,
 ) {
     val colors = StarTheme.colors
@@ -346,15 +418,23 @@ private fun MobilePlaybackTab(
         modifier = modifier
             .heightIn(min = StarTheme.sizes.toolbarCompact)
             .clip(StarTheme.shapes.navigationItem)
+            .background(if (selected) colors.onArtwork.copy(alpha = 0.10f) else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = vectorResource(icon),
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(StarTheme.sizes.iconDefault),
+        )
+        Text(
+            text = label,
+            color = iconTint,
+            style = StarTheme.typography.labelStrong,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -381,7 +461,6 @@ private fun MobileSongHeader(song: SongBean?) {
 /** 标题/歌手 + 更多菜单；播放器页直接使用（大封面之上不再重复小封面）。 */
 @Composable
 private fun MobileSongMetadata(song: SongBean?, modifier: Modifier = Modifier) {
-    val actions = LocalOverlayActions.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -399,7 +478,7 @@ private fun MobileSongMetadata(song: SongBean?, modifier: Modifier = Modifier) {
             )
             if (!song?.artistName.isNullOrBlank()) {
                 Text(
-                    text = song?.artistName.orEmpty(),
+                    text = song.artistName.orEmpty(),
                     color = StarTheme.colors.onSurfaceVariant,
                     style = StarTheme.typography.caption,
                     maxLines = 1,
@@ -407,17 +486,6 @@ private fun MobileSongMetadata(song: SongBean?, modifier: Modifier = Modifier) {
                 )
             }
         }
-        AppIconButton(
-            onClick = { song?.let { actions.showSongPanel(it) } },
-            modifier = Modifier.size(StarTheme.sizes.buttonMinHeight),
-            enabled = song != null,
-        ) {
-            Icon(
-                imageVector = vectorResource(Res.drawable.ic_material_more_vert),
-                contentDescription = stringResource(Res.string.more),
-                tint = StarTheme.colors.onSurface,
-                modifier = Modifier.size(StarTheme.sizes.iconDefault),
-            )
-        }
+        PlaybackMenuButton(song)
     }
 }

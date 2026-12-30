@@ -9,7 +9,6 @@ import com.zxhhyj.music.domain.library.MediaPlaybackRepository
 import com.zxhhyj.music.feature.browse.api.ArtistDetailOutput
 import com.zxhhyj.music.ui.model.ErrorKind
 import com.zxhhyj.music.ui.model.UiState
-import com.zxhhyj.sae.domain.model.media.MediaSource
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-
 
 /**
  * 歌手详情 ViewModel（MVVM + 单向数据流）。
@@ -42,8 +40,6 @@ class ArtistDetailViewModel(
             started = SharingStarted.Eagerly,
             initialValue = UiState.Loading,
         )
-
-    val sources: StateFlow<List<MediaSource>> get() = repository.sources
 
     private val outputChannel = Channel<ArtistDetailOutput>(Channel.BUFFERED)
 

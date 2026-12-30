@@ -1,26 +1,8 @@
 package com.zxhhyj.music.ui.sheet
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import com.zxhhyj.sae.domain.model.song.SongBean
-import com.zxhhyj.music.ui.component.MusicLazyColumn
-import com.zxhhyj.music.ui.format.timestampToString
-import com.zxhhyj.music.ui.format.toTimeString
 import com.zxhhyj.music.platform.copyTextToClipboard
 import com.zxhhyj.music.resources.Res
-import com.zxhhyj.ui.theme.StarTheme
-import com.zxhhyj.ui.basic.RoundColumn
-import com.zxhhyj.ui.basic.item.ItemDivider
-import com.zxhhyj.ui.basic.item.ItemSpacer
-import com.zxhhyj.ui.basic.item.ItemSubTitle
-import com.zxhhyj.ui.basic.item.ItemTint
-import org.jetbrains.compose.resources.stringResource
 import com.zxhhyj.music.resources.album
 import com.zxhhyj.music.resources.bit_depth
 import com.zxhhyj.music.resources.bit_rate
@@ -28,24 +10,33 @@ import com.zxhhyj.music.resources.channels
 import com.zxhhyj.music.resources.date_modified
 import com.zxhhyj.music.resources.encoder
 import com.zxhhyj.music.resources.file_path
-import com.zxhhyj.music.ui.util.displayFilePath
 import com.zxhhyj.music.resources.file_size
 import com.zxhhyj.music.resources.genre
 import com.zxhhyj.music.resources.lyric
+import com.zxhhyj.music.resources.parameters_info
 import com.zxhhyj.music.resources.sample_rate
 import com.zxhhyj.music.resources.singer
 import com.zxhhyj.music.resources.song_duration
 import com.zxhhyj.music.resources.title
 import com.zxhhyj.music.resources.unknown
+import com.zxhhyj.music.ui.component.InfoRow
+import com.zxhhyj.music.ui.format.timestampToString
+import com.zxhhyj.music.ui.format.toTimeString
+import com.zxhhyj.music.ui.util.displayFilePath
+import com.zxhhyj.sae.domain.model.song.SongBean
+import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.basic.item.ItemDivider
+import com.zxhhyj.ui.basic.item.ItemSpacer
+import com.zxhhyj.ui.basic.item.ItemSubTitle
+import com.zxhhyj.ui.basic.item.ItemTint
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun SongParametersSheet(
     song: SongBean,
 ) {
-    MusicLazyColumn {
-        item {
-            ItemSpacer()
-        }
+    MusicMenuList(stringResource(Res.string.parameters_info)) {
         item {
             RoundColumn {
                 SongParameterItem(
@@ -136,29 +127,6 @@ fun SongParametersSheet(
 }
 
 @Composable
-private fun SongParameterItem(title: String, info: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.padding(
-            horizontal = StarTheme.spacing.lg,
-            vertical = StarTheme.sizes.itemVerticalPadding
-        )
-    ) {
-        Text(
-            text = title,
-            color = StarTheme.colors.primary,
-            style = StarTheme.typography.body
-        )
-        Spacer(modifier = Modifier.weight(1.0f))
-        Text(
-            text = info,
-            color = StarTheme.colors.onSurfaceVariant,
-            style = StarTheme.typography.body,
-            textAlign = TextAlign.Right,
-            modifier = Modifier
-                .padding(start = StarTheme.spacing.lg)
-                .clickable {
-                    // 原 CopyUtils.copyText（Android ClipboardManager）→ 平台剪贴板契约
-                    copyTextToClipboard(info)
-                })
-    }
+private fun SongParameterItem(title: String, info: String) {
+    InfoRow(title, info) { copyTextToClipboard(info) }
 }

@@ -32,6 +32,9 @@ export declare function StarMediaPickResult(requestId: number, resultJson: strin
 /** 注册系统能力与 AVSession 播控通道；会替换上一次注册的对象。 */
 export declare function StarSystemBridge(bridge: SystemBridge): void;
 
+/** 1 = yes, 0 = no, -1 = unavailable. */
+export declare function StarSpatialAudioStatus(supported: number, enabled: number): void;
+
 /** 转发来自系统播控中心的媒体控制命令（play/pause/stop/playNext/playPrevious/seek）。 */
 export declare function StarMediaSessionCommand(action: string, positionMs: number): void;
 

@@ -1,29 +1,14 @@
 package com.zxhhyj.music.ui.screen.singer
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.resources.Res
-import com.zxhhyj.music.resources.ic_material_search
+import com.zxhhyj.music.resources.artists_empty
+import com.zxhhyj.music.resources.ic_material_mic
 import com.zxhhyj.music.resources.singer
-import com.zxhhyj.music.ui.component.MusicAdaptiveGrid
-import com.zxhhyj.music.ui.component.LibraryReadStatus
 import com.zxhhyj.music.ui.item.ArtistItem
 import com.zxhhyj.music.ui.model.UiState
-import com.zxhhyj.ui.basic.AppCenterTopBar
-import com.zxhhyj.ui.basic.AppIconButton
-import com.zxhhyj.ui.basic.AppScaffold
-import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.theme.LocalAppWindowSize
-import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
+import com.zxhhyj.music.ui.screen.BrowseGrid
 import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.vectorResource
 
 /**
  * 歌手列表页：无状态渲染，动作由调用方（Route/ViewModel）提供。
@@ -33,49 +18,19 @@ import org.jetbrains.compose.resources.vectorResource
 fun SingerScreen(
     state: UiState<List<String>>,
     onRetryLoad: () -> Unit,
+    onManageLibrary: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
-    if (state !is UiState.Content) {
-        LibraryReadStatus(state, onRetryLoad)
-        return
-    }
-
-    val artists = state.data
-    val horizontalPadding = adaptiveContentHorizontalPadding
-    val layoutDirection = LocalLayoutDirection.current
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(
-                title = { Text(text = stringResource(Res.string.singer)) },
-                trailingActions = {
-                    AppIconButton(onClick = onOpenSearch) {
-                        Icon(
-                            imageVector = vectorResource(Res.drawable.ic_material_search),
-                            contentDescription = null
-                        )
-                    }
-                })
-        }) { insets ->
-        val gridContentPadding = PaddingValues(
-            start = insets.calculateLeftPadding(layoutDirection) + horizontalPadding,
-            top = insets.calculateTopPadding(),
-            end = insets.calculateRightPadding(layoutDirection) + horizontalPadding,
-            bottom = insets.calculateBottomPadding()
-        )
-        MusicAdaptiveGrid(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = gridContentPadding,
-        ) {
-            items(
-                items = artists,
-                key = { artistName -> artistName }
-            ) { artistName ->
-                ArtistItem(artistName = artistName) {
-                    onOpenArtist(artistName)
-                }
-            }
-        }
+    BrowseGrid(
+        title = stringResource(Res.string.singer),
+        emptyTitle = stringResource(Res.string.artists_empty),
+        icon = Res.drawable.ic_material_mic,
+        state = state,
+        onRetry = onRetryLoad,
+        onSearch = onOpenSearch,
+        onManageLibrary = onManageLibrary,
+    ) { name ->
+        ArtistItem(name) { onOpenArtist(name) }
     }
 }

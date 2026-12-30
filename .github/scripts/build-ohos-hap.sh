@@ -25,7 +25,7 @@ export PATH="$DEVECO_HOME/bin:$NODE_HOME/bin:$OHOS_SDK_HOME/toolchains:$OHOS_NDK
 export LD_LIBRARY_PATH="$DEVECO_SDK_HOME/default/hms/toolchains/lib:$OHOS_SDK_HOME/previewer/common/bin:${LD_LIBRARY_PATH:-}"
 export OHOS_JOBS="${GRADLE_MAX_WORKERS:-4}"
 
-node .cnb/scripts/strip-signing.mjs app-ohos/build-profile.json5
+node .github/scripts/strip-signing.mjs app-ohos/build-profile.json5
 (
     cd app-ohos
     ohpm install --all

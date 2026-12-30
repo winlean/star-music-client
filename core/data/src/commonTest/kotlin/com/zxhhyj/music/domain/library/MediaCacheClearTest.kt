@@ -2,6 +2,7 @@ package com.zxhhyj.music.domain.library
 
 import com.zxhhyj.sae.data.media.MediaDataSource
 import com.zxhhyj.sae.data.media.MediaReadSession
+import com.zxhhyj.sae.domain.model.media.DownloadState
 import com.zxhhyj.sae.domain.model.media.PlaybackSource
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -24,6 +25,24 @@ class MediaCacheClearTest {
         override fun listCachedFiles(): Map<String, String> = files.toMap()
 
         override suspend fun deleteCached(cacheKey: String): Boolean = files.remove(cacheKey) != null
+    }
+
+    @Test
+    fun playbackProgressAdvancesAndIsRemovedOnSkip() {
+        val initial = mapOf<String, DownloadState>("other" to DownloadState.Cached)
+        val started = initial.withPlaybackProgress("track", DownloadState.Streaming(0.0625f))
+        val updated = started.withPlaybackProgress("track", DownloadState.Streaming(0.1875f))
+        assertEquals(DownloadState.Streaming(0.1875f), updated["track"])
+        assertEquals(initial, updated.withPlaybackProgress("track", null))
+    }
+
+    @Test
+    fun playbackUpdatesNeverReplaceCompletedCacheOrEditProgress() {
+        for (state in listOf(DownloadState.Cached, DownloadState.Downloading(0.3f))) {
+            val other = mapOf<String, DownloadState>("track" to state)
+            assertEquals(other, other.withPlaybackProgress("track", DownloadState.Streaming(0.0625f)))
+            assertEquals(other, other.withPlaybackProgress("track", null))
+        }
     }
 
     @Test

@@ -3,6 +3,7 @@
 package com.zxhhyj.music
 
 import com.zxhhyj.music.app.AppInitializer
+import com.zxhhyj.music.platform.OhosSystemBridge
 import com.zxhhyj.music.platform.attachSystemBridge
 import com.zxhhyj.music.platform.deliverMediaSessionCommand
 import com.zxhhyj.music.platform.deliverOpenExternalUri
@@ -17,6 +18,16 @@ import kotlin.experimental.ExperimentalNativeApi
 @CName("StarSystemBridgeReady")
 fun starSystemBridgeReady(invoker: COpaquePointer?, playback: COpaquePointer?) {
     attachSystemBridge(invoker, playback)
+}
+
+@CName("StarSpatialAudioStatus")
+fun starSpatialAudioStatus(supported: Int, enabled: Int) {
+    fun flag(value: Int) = when (value) {
+        0 -> false
+        1 -> true
+        else -> null
+    }
+    OhosSystemBridge.updateSpatialization(flag(supported), flag(enabled))
 }
 
 @CName("StarMediaSessionCommand")

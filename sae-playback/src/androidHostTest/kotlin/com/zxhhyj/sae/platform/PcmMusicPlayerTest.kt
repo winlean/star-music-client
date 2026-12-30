@@ -9,6 +9,7 @@ import com.zxhhyj.sae.domain.model.playback.PlaybackError
 import com.zxhhyj.sae.platform.audio.AudioDecoder
 import com.zxhhyj.sae.platform.audio.AudioDecoderInfo
 import com.zxhhyj.sae.platform.audio.AudioOutputInfo
+import com.zxhhyj.sae.platform.audio.AudioSourceInfo
 import com.zxhhyj.sae.platform.audio.EffectRack
 import com.zxhhyj.sae.platform.audio.EffectRackComponents
 import com.zxhhyj.sae.platform.audio.EffectRackFactory
@@ -45,6 +46,9 @@ class PcmMusicPlayerTest {
         var openCount = 0
         var cancelCount = 0
         var streamCloseCount = 0
+        var progressCallback: ((Float?) -> Unit)? = null
+        val progress = mutableListOf<Float?>()
+        val stopped = mutableListOf<String>()
         var cachedCallback: (suspend (String) -> Unit)? = null
         val cachedEvents = mutableListOf<List<String>>()
         val decoders = mutableListOf<FloatDecoder>()
@@ -63,6 +67,8 @@ class PcmMusicPlayerTest {
                 onCached: (suspend (String) -> Unit)?,
             ): MediaInput {
                 openCount++
+                progressCallback = onProgress
+                onProgress(0.0625f)
                 cachedCallback = onCached
                 return MediaInput.Stream(stream, hint = "stream.flac")
             }
@@ -71,6 +77,8 @@ class PcmMusicPlayerTest {
             override fun listCachedFiles(): Map<String, String> = emptyMap()
         }
         val hooks = PlaybackHooks().apply {
+            onPlaybackDownloadProgress = { _, _, fraction -> progress += fraction }
+            onPlaybackDownloadStopped = { _, key -> stopped += key }
             onPlaybackFileCached = { path, name, id, key -> cachedEvents += listOf(path, name, id, key) }
         }
         val player = createPcmF32MusicPlayer(
@@ -100,6 +108,12 @@ class PcmMusicPlayerTest {
             assertEquals(1, openCount)
             assertEquals(1, decoders.size)
             assertTrue(cachedEvents.isEmpty(), "Stream must not fire onCached before promotion")
+            // The opening job has returned. The decoder still pulls more ranges during playback.
+            assertEquals(listOf<Float?>(0.0625f), progress)
+            val report = assertNotNull(progressCallback)
+            report(0.1875f)
+            settle()
+            assertEquals(listOf<Float?>(0.0625f, 0.1875f), progress)
 
             // Fast in-place seek reuses the open decoder and stream without calling openInput again.
             player.seekTo(2_500)
@@ -110,18 +124,85 @@ class PcmMusicPlayerTest {
             assertEquals(listOf(2_500L), decoders.single().seeks)
             assertEquals(2_500, player.currentProgressFlow.value)
 
+            report(0.75f)
+            settle()
+            assertEquals(0.75f, progress.last())
             cachedCallback?.invoke("/cache/stream.flac")
+            settle()
             assertEquals(listOf(listOf("/cache/stream.flac", "stream.flac", "lib", "s1")), cachedEvents)
 
             player.clearSource()
             settle()
             assertEquals(1, decoders.single().closeCount)
+            assertTrue(stopped.isEmpty(), "A promoted cache must survive clear")
         } finally {
             player.release()
             runCurrent()
         }
         assertEquals(0, streamCloseCount, "Close is owned by decoder.close() in FFmpeg wrapper")
         assertEquals(0, cancelCount, "Healthy installed stream must not be cancelled by seekInPlace")
+    }
+
+    @Test
+    fun replacingAnUnfinishedCacheRejectsLateProgressEvenForTheSameKey() = runTest {
+        val callbacks = mutableListOf<(Float?) -> Unit>()
+        val observed = mutableListOf<Float?>()
+        val stopped = mutableListOf<String>()
+        val hooks = PlaybackHooks().apply {
+            onPlaybackDownloadProgress = { _, _, value -> observed += value }
+            onPlaybackDownloadStopped = { _, key -> stopped += key }
+        }
+        val dataSource = FakeDataSource { _, progress ->
+            callbacks += progress
+            progress(0.0625f)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val fixture = fixture(Kind.F32, dataSource = dataSource, hooks = hooks)
+        val song = PlaybackSource("https://example.test/track", sourceId = "lib", itemKey = "a")
+        val player = fixture.player
+        try {
+            player.prepare(song, true)
+            settle()
+            player.pause()
+            settle()
+            assertTrue(stopped.isEmpty())
+            player.prepare(song, true)
+            settle()
+            assertEquals(listOf("a"), stopped)
+            callbacks[0](0.5f)
+            callbacks[1](0.25f)
+            settle()
+            player.clearSource()
+            settle()
+            callbacks[1](0.9f)
+            settle()
+            assertEquals(listOf<Float?>(0.0625f, 0.0625f, 0.25f), observed)
+            assertEquals(listOf("a", "a"), stopped)
+        } finally {
+            player.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun failedLoadClearsPartialProgress() = runTest {
+        val stopped = mutableListOf<String>()
+        val hooks = PlaybackHooks().apply {
+            onPlaybackDownloadStopped = { _, key -> stopped += key }
+        }
+        val fixture = fixture(Kind.F32, dataSource = FakeDataSource { _, progress ->
+            progress(0.0625f)
+            error("interrupted")
+        }, hooks = hooks)
+        try {
+            fixture.player.prepare(PlaybackSource("https://example.test/track", sourceId = "lib", itemKey = "a"), true)
+            settle()
+            assertEquals(listOf("a"), stopped)
+        } finally {
+            fixture.player.release()
+            runCurrent()
+        }
+        assertEquals(1, stopped.size)
     }
 
     @Test
@@ -547,6 +628,132 @@ class PcmMusicPlayerTest {
                 fixture.player.release()
                 runCurrent()
             }
+        }
+    }
+
+    @Test
+    fun purePlaybackTemporarilyOverridesProcessingButKeepsVolumeAndLivePreferences() {
+        var pure = true
+        var rate = 96_000
+        var volume = 0.4f
+        val tuning = PlaybackTuning(
+            purePlayback = { pure },
+            outputSampleRate = { rate },
+            playbackSpeed = { 1.5f },
+            volumeBalanceEnabled = { true },
+            crossfadeEnabled = { true },
+            outputGain = { volume },
+        )
+        assertNull(tuning.outputSampleRate())
+        assertEquals(1f, tuning.playbackSpeed())
+        assertFalse(tuning.crossfadeEnabled())
+        assertFalse(tuning.volumeBalanceEnabled())
+        assertEquals(0.4f, tuning.outputGain())
+        volume = 0f
+        rate = 88_200
+        assertEquals(0f, tuning.outputGain())
+        pure = false
+        assertEquals(88_200, tuning.outputSampleRate())
+        assertEquals(1.5f, tuning.playbackSpeed())
+        assertTrue(tuning.crossfadeEnabled())
+        assertTrue(tuning.volumeBalanceEnabled())
+    }
+
+    @Test
+    fun purePlaybackBypassesEffectsOnPullAndRestoresOnReconfigure() = runTest {
+        verifyPurePlayback(pull = true)
+    }
+
+    @Test
+    fun purePlaybackBypassesEffectsOnPushAndRestoresOnReconfigure() = runTest {
+        verifyPurePlayback(pull = false)
+    }
+
+    private suspend fun TestScope.verifyPurePlayback(pull: Boolean) {
+        var pure = false
+        var volume = 0.5f
+        val hooks = PlaybackHooks().apply {
+            tuning = PlaybackTuning(purePlayback = { pure }, outputSampleRate = { 96_000 }, outputGain = { volume })
+        }
+        val rack = TestRack().apply { gain = 0f }
+        val source = AudioSourceInfo("flac", 48_000, 24, 2)
+        val streams = mutableListOf<Boolean>()
+        val seeks = mutableListOf<Long>()
+        val sinks = mutableListOf<PullSink>()
+        val player = createPcmF32MusicPlayer(
+            object : PcmF32DecoderFactory {
+                override val available = true
+                override val unavailableReason: String? = null
+                override fun open(localPath: String): PcmF32Decoder =
+                    object : PcmF32Decoder by FloatDecoder(PcmFormat(48_000, 2), 480_000) {
+                        override val sourceInfo = source
+                        override fun seek(positionMs: Long): Boolean {
+                            seeks += positionMs
+                            return true
+                        }
+                    }
+            },
+            object : PcmF32SinkFactory {
+                override val format = PcmFormat(48_000, 2)
+                override val maxCallbackFrames = 4096
+                override val supportsCustomSampleRate = true
+                override val appliesEffectsOnPull = pull
+                override fun resolveSampleRate(requestedSampleRate: Int) = requestedSampleRate
+                override fun open(processPulled: (FloatArray, Int) -> Unit, onFailure: (Throwable) -> Unit): PcmSink<FloatArray> =
+                    error("Expected stream settings")
+                override fun open(
+                    format: PcmFormat,
+                    purePlayback: Boolean,
+                    processPulled: (FloatArray, Int) -> Unit,
+                    onFailure: (Throwable) -> Unit,
+                ): PcmSink<FloatArray> {
+                    streams += purePlayback
+                    return PullSink(format, processPulled, onFailure).also { sinks += it }
+                }
+            },
+            FakeDataSource(),
+            EffectRackFactory { EffectRackComponents(rack) },
+            hooks,
+            StandardTestDispatcher(testScheduler),
+        )
+        try {
+            assertTrue(player.capabilities.purePlayback)
+            player.prepare(PlaybackSource("track"), true)
+            settle()
+            assertEquals(source, player.audioPipelineInfo()?.source)
+            assertEquals(96_000, player.audioPipelineInfo()?.output?.sampleRate)
+            assertTrue(sinks.last().consume(2048).all { it == 0f })
+            settle()
+            val position = player.currentProgressFlow.value
+            assertTrue(position > 0)
+            pure = true
+            player.reconfigureOutput()
+            settle()
+            assertEquals(position.toLong(), seeks.last())
+            assertEquals(true, player.audioPipelineInfo()?.purePlayback)
+            assertEquals(48_000, player.audioPipelineInfo()?.output?.sampleRate)
+            assertTrue(sinks.last().consume(2048).all { it == 0.25f })
+            volume = 0f
+            // A push sink can already have a fully processed block waiting for space.
+            repeat(3) {
+                settle()
+                sinks.last().consume(2048)
+            }
+            settle()
+            assertTrue(sinks.last().consume(1024).all { it == 0f })
+            volume = 1f
+            pure = false
+            player.reconfigureOutput()
+            settle()
+            assertEquals(listOf(false, true, false), streams)
+            assertEquals(96_000, player.audioPipelineInfo()?.output?.sampleRate)
+            assertTrue(sinks.last().consume(1024).all { it == 0f })
+            player.clearSource()
+            settle()
+            assertNull(player.audioPipelineInfo()?.source)
+        } finally {
+            player.release()
+            runCurrent()
         }
     }
 

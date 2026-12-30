@@ -183,6 +183,9 @@ sealed class SheetDestination {
     data object MediaLibMenu : SheetDestination()
 
     @Serializable
+    data object LibraryLayout : SheetDestination()
+
+    @Serializable
     data object Timer : SheetDestination()
 
     @Serializable

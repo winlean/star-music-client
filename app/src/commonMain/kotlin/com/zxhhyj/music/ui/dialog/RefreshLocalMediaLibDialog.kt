@@ -21,7 +21,7 @@ import com.zxhhyj.sae.domain.model.media.LocalMediaSource
 import com.zxhhyj.sae.domain.model.media.ScanRejection
 import com.zxhhyj.sae.domain.model.media.ScanResult
 import com.zxhhyj.ui.basic.CircularProgressIndicator
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
 import com.zxhhyj.ui.theme.StarTheme
 import org.jetbrains.compose.resources.stringResource
 
@@ -45,7 +45,7 @@ internal suspend fun runRefreshAllAndReportFailures(localSourceName: String) {
         "$sourceName: $failure"
     }
     if (failures.isNotEmpty()) {
-        ComposeToast.postToast(failures.joinToString("\n"))
+        MusicToast.failure(failures.joinToString("\n"))
     }
 }
 

@@ -40,7 +40,7 @@ import com.zxhhyj.music.resources.random
 import com.zxhhyj.music.resources.single_loop
 import com.zxhhyj.music.resources.volume_toast
 import com.zxhhyj.sae.domain.model.playback.PlayMode
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
 import com.zxhhyj.ui.basic.PanelState
 import com.zxhhyj.ui.basic.SlidingPanel
 import com.zxhhyj.music.ui.feature.playerMenuActions
@@ -61,10 +61,10 @@ import com.zxhhyj.music.ui.navigation.ScreenDestination
 import com.zxhhyj.music.ui.navigation.SearchScreenTabs
 import com.zxhhyj.music.ui.navigation.SheetDestination
 import com.zxhhyj.music.domain.library.MediaLibraryController
-import com.zxhhyj.music.domain.library.MediaDownloadController
+import com.zxhhyj.music.ui.feature.rememberDeviceDownloads
 import com.zxhhyj.music.ui.component.LocalPageSheetState
 import com.zxhhyj.music.ui.component.PageSheetHost
-import com.zxhhyj.music.ui.item.LocalDownloadStates
+import com.zxhhyj.music.ui.item.LocalDeviceDownloads
 import com.zxhhyj.music.ui.item.LocalMediaCatalog
 import com.zxhhyj.music.ui.item.LocalSongActions
 import com.zxhhyj.music.ui.item.SongActions
@@ -82,7 +82,6 @@ import com.zxhhyj.ui.theme.LocalAppWindowSize
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.calculateWindowSizeClass
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -115,7 +114,11 @@ private fun MainScreenContent() {
     val navigator = navigationShell.navigator
     val primaryNavigation = navigationShell.primaryNavigation
     val navigationBlocker = navigationShell.pageNavigationBlocker
-    val sheetPlayerMenuActions = remember { playerMenuActions(PlayerManager.equalizer != null) }
+    val audioPathAvailable = PlayerManager.capabilities.purePlayback
+    val pure = audioPathAvailable && SettingsController.PurePlayback
+    val sheetPlayerMenuActions = remember(pure, audioPathAvailable) {
+        playerMenuActions(PlayerManager.equalizer != null && !pure, audioPathAvailable)
+    }
 
     val dialogs = navigationShell.dialogs
     val sheets = navigationShell.sheets
@@ -155,7 +158,7 @@ private fun MainScreenContent() {
     val playerOpen = panelController.panelState == PanelState.EXPANDED
     PlatformEdgeToEdge(
         light = lightTheme && !playerOpen,
-        navigationLight = lightTheme && (!playerOpen || sheets.isNotEmpty() || pageSheets.visible),
+        navigationLight = lightTheme && !playerOpen,
     )
 
     val singleLoopText = stringResource(Res.string.single_loop)
@@ -183,8 +186,7 @@ private fun MainScreenContent() {
     fun postVolumeToast(messageProvider: suspend () -> String) {
         volumeToastJob?.cancel()
         volumeToastJob = shortcutScope.launch {
-            delay(180L)
-            ComposeToast.postToast(messageProvider())
+            MusicToast.volume(messageProvider())
         }
     }
 
@@ -233,7 +235,7 @@ private fun MainScreenContent() {
                 PlayMode.LIST_LOOP -> listLoopText
                 PlayMode.RANDOM -> randomText
             }
-            ComposeToast.postToast(label)
+            MusicToast.playMode(label, next)
             true
         }
         AppShortcutAction.ToggleQueuePanel -> {
@@ -376,7 +378,7 @@ private fun MainScreenContent() {
             LocalPageNavigationBlocker provides navigationBlocker,
             LocalSelectionManager provides navigationShell.selection,
             LocalMediaCatalog provides MediaLibraryController.currentCatalog,
-            LocalDownloadStates provides MediaDownloadController.states.collectAsState(),
+            LocalDeviceDownloads provides rememberDeviceDownloads(),
             LocalSongActions provides remember(navigationShell) {
                 object : SongActions {
                     private val actions get() = navigationShell.overlayActions
@@ -467,11 +469,12 @@ private fun MainScreenContent() {
                     navigator.showHome(HomeNavigationDestination.MediaLib)
                 },
                 state = playbackPageState,
+                coveredBySheet = playerOpen && sheets.isNotEmpty(),
             )
         }
 
         PageSheetHost(pageSheets)
-        MainSheetHost(sheets, navigator, sheetPlayerMenuActions)
+        MainSheetHost(sheets, navigator, sheetPlayerMenuActions, playerOpen)
         }
         MainDialogHost(dialogs, navigator)
         }

@@ -10,8 +10,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -47,7 +47,7 @@ import com.zxhhyj.music.resources.pause
 import com.zxhhyj.music.resources.play
 import com.zxhhyj.music.resources.playback_seek
 import com.zxhhyj.music.resources.previous_track
-import com.zxhhyj.music.ui.component.MusicScrollableColumn
+import com.zxhhyj.music.ui.media.PlaybackGeometry
 import com.zxhhyj.music.ui.component.AppAsyncImage
 import com.zxhhyj.music.ui.format.toTimeString
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
@@ -65,46 +65,45 @@ internal fun PlaybackController(
     modifier: Modifier,
     playback: PlaybackSnapshot,
     active: Boolean,
-    scrollable: Boolean = true,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val artworkSize = minOf(maxWidth, PlaybackGeometry.artworkMaxSize,
-            maxHeight * PlaybackGeometry.artworkHeightFraction)
-        MusicScrollableColumn(
-            modifier = Modifier.widthIn(max = StarTheme.layout.segmentsMaxWidth).fillMaxSize(),
-            // 宽屏左栏固定展示。
-            scrollable = scrollable,
-            contentPadding = PaddingValues(vertical = StarTheme.spacing.sm),
+        val height = maxHeight
+        Column(
+            modifier = Modifier.fillMaxSize().padding(vertical = StarTheme.spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.lg, Alignment.CenterVertically),
         ) {
-            val artworkScale by animateFloatAsState(
-                targetValue = if (playback.paused) 0.88f else 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
-                label = "playback_artwork_scale",
-            )
-            val artworkElevation by animateDpAsState(
-                targetValue = if (playback.paused) 6.dp else 18.dp,
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
-                label = "playback_artwork_elevation",
-            )
-            if (artworkSize >= StarTheme.sizes.emptyIcon) {
-                val artworkShape = StarTheme.shapes.input
-                AppAsyncImage(
-                    modifier = Modifier
-                        .size(artworkSize)
-                        .graphicsLayer {
-                            scaleX = artworkScale
-                            scaleY = artworkScale
-                            shadowElevation = artworkElevation.toPx()
-                            shape = artworkShape
-                            clip = true
-                            ambientShadowColor = Color.Black.copy(alpha = 0.42f)
-                            spotShadowColor = Color.Black.copy(alpha = 0.52f)
-                        },
-                    data = playback.song?.coverUrl,
-                    placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+            // 先测量歌名、进度条和按钮，剩余空间才交给封面。
+            BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                val artworkSize = PlaybackGeometry.artworkSize(maxWidth, height, maxHeight)
+                val artworkScale by animateFloatAsState(
+                    targetValue = if (playback.paused) PlaybackGeometry.pausedScale else 1f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                    label = "playback_artwork_scale",
                 )
+                val artworkElevation by animateDpAsState(
+                    targetValue = if (playback.paused) 6.dp else 18.dp,
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+                    label = "playback_artwork_elevation",
+                )
+                if (artworkSize >= StarTheme.sizes.emptyIcon) {
+                    val artworkShape = StarTheme.shapes.input
+                    AppAsyncImage(
+                        modifier = Modifier
+                            .size(artworkSize)
+                            .graphicsLayer {
+                                scaleX = artworkScale
+                                scaleY = artworkScale
+                                shadowElevation = artworkElevation.toPx()
+                                shape = artworkShape
+                                clip = true
+                                ambientShadowColor = Color.Black.copy(alpha = 0.42f)
+                                spotShadowColor = Color.Black.copy(alpha = 0.52f)
+                            },
+                        data = playback.song?.coverUrl,
+                        placeholder = painterResource(Res.drawable.img_nothing_cover_translucent),
+                    )
+                }
             }
             PlaybackSongMetadata(playback.song)
             PlaybackProgress(playback, active)
@@ -137,7 +136,6 @@ internal fun PlaybackSongMetadata(
     song: SongBean?,
     modifier: Modifier = Modifier,
 ) {
-    val actions = LocalOverlayActions.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
             modifier = Modifier.weight(1f),
@@ -152,7 +150,7 @@ internal fun PlaybackSongMetadata(
             )
             if (!song?.artistName.isNullOrBlank()) {
                 Text(
-                    text = song?.artistName.orEmpty(),
+                    text = song.artistName.orEmpty(),
                     color = StarTheme.colors.onSurfaceVariant,
                     style = StarTheme.typography.body,
                     maxLines = 1,
@@ -160,10 +158,22 @@ internal fun PlaybackSongMetadata(
                 )
             }
         }
-        AppIconButton(
-            onClick = { song?.let { actions.showSongPanel(it) } },
-            enabled = song != null,
-            modifier = Modifier.size(StarTheme.sizes.actionLarge),
+        PlaybackMenuButton(song)
+    }
+}
+
+@Composable
+internal fun PlaybackMenuButton(song: SongBean?) {
+    val actions = LocalOverlayActions.current
+    AppIconButton(
+        onClick = { song?.let { actions.showSongPanel(it) } },
+        enabled = song != null,
+        modifier = Modifier.size(StarTheme.sizes.actionLarge),
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp)
+                .background(StarTheme.colors.onArtwork.copy(alpha = 0.13f), StarTheme.shapes.pill),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = vectorResource(Res.drawable.ic_material_more_vert),

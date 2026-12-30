@@ -1,19 +1,7 @@
 package com.zxhhyj.music.ui.screen.medialib
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,65 +10,60 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.zxhhyj.music.ui.component.MusicScrollableColumn
-import com.zxhhyj.music.ui.component.PageSheet
-import com.zxhhyj.music.ui.dialog.SourceIconTile
+import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.cancel
-import com.zxhhyj.music.resources.close
 import com.zxhhyj.music.resources.delete
-import com.zxhhyj.music.resources.ic_material_clear
 import com.zxhhyj.music.resources.ic_material_delete
 import com.zxhhyj.music.resources.ic_material_edit
-import com.zxhhyj.music.resources.ic_material_hide_source
+import com.zxhhyj.music.resources.ic_material_library_music
+import com.zxhhyj.music.resources.ic_material_person
 import com.zxhhyj.music.resources.ic_material_refresh
-import com.zxhhyj.music.resources.ic_material_source
+import com.zxhhyj.music.resources.ic_material_visibility
+import com.zxhhyj.music.resources.ic_material_visibility_off
+import com.zxhhyj.music.resources.song_count
 import com.zxhhyj.music.resources.source_action_delete
+import com.zxhhyj.music.resources.source_action_edit
+import com.zxhhyj.music.resources.source_action_manage_account
 import com.zxhhyj.music.resources.source_action_open
+import com.zxhhyj.music.resources.source_action_rescan
 import com.zxhhyj.music.resources.source_action_sync
+import com.zxhhyj.music.resources.source_cloud_enabled_hint
 import com.zxhhyj.music.resources.source_delete_message
 import com.zxhhyj.music.resources.source_delete_title
 import com.zxhhyj.music.resources.source_enabled_hint
 import com.zxhhyj.music.resources.source_enabled_title
+import com.zxhhyj.music.resources.source_status_disabled
+import com.zxhhyj.music.ui.dialog.SourceIconTile
+import com.zxhhyj.music.ui.dialog.SourceMenuGroup
+import com.zxhhyj.music.ui.dialog.SourceMenuSheet
+import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.sae.domain.model.media.MediaSource
 import com.zxhhyj.ui.basic.AppAlertDialog
-import com.zxhhyj.ui.basic.AppCard
-import com.zxhhyj.ui.basic.AppIconButton
-import com.zxhhyj.ui.basic.AppSwitch
 import com.zxhhyj.ui.basic.Button
 import com.zxhhyj.ui.basic.ButtonDefaults
 import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.TextButton
+import com.zxhhyj.ui.basic.item.Item
+import com.zxhhyj.ui.basic.item.ItemArrowRight
+import com.zxhhyj.ui.basic.item.ItemDivider
+import com.zxhhyj.ui.basic.item.ItemSwitcher
 import com.zxhhyj.ui.theme.StarTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
-/**
- * 单个来源的操作面板。
- *
- * 不再用白底下拉菜单，而是与「添加音乐」一致的底部 Sheet：圆角、图标块、音调色卡片，
- * 让来源操作看起来仍属于 Star Music，而不是系统上下文菜单。
- * A source action panel. It is a bottom sheet in the same visual language as "add music"
- * (rounded corners, icon tiles, tonal cards) instead of a plain white context menu.
- */
+/** Both the source list and detail page use the same provider-specific actions. */
 @Composable
-fun SourceActionsDialog(
-    sourceName: String,
-    sourceSubtitle: String = "",
-    sourceIcon: DrawableResource = Res.drawable.ic_material_source,
-    sourceTint: Color = StarTheme.colors.primary,
+internal fun SourceActionsDialog(
+    source: MediaSource,
+    songCount: Int,
     canSync: Boolean,
-    canEdit: Boolean,
-    canDelete: Boolean,
-    editLabel: String,
-    editIcon: DrawableResource = Res.drawable.ic_material_edit,
-    enabled: Boolean,
+    canChangeEnabled: Boolean,
     onSync: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -88,183 +71,92 @@ fun SourceActionsDialog(
     onDismiss: () -> Unit,
     onOpen: (() -> Unit)? = null,
 ) {
-    PageSheet("source-actions", visible = true, onDismiss = onDismiss) {
-        SourceActionsSheetContent(
-            sourceName = sourceName,
-            sourceSubtitle = sourceSubtitle,
-            sourceIcon = sourceIcon,
-            sourceTint = sourceTint,
-            canSync = canSync,
-            canEdit = canEdit,
-            canDelete = canDelete,
-            editLabel = editLabel,
-            editIcon = editIcon,
-            enabled = enabled,
-            onSync = onSync,
-            onEdit = onEdit,
-            onDelete = onDelete,
-            onSetEnabled = onSetEnabled,
-            onOpen = onOpen,
-            onDismiss = onDismiss,
+    val isCloud = source.providerType == MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD
+    val isNavidrome = source.providerType == MediaLibraryController.PROVIDER_NAVIDROME
+    val count = if (source.enabled) pluralStringResource(Res.plurals.song_count, songCount, songCount)
+        else stringResource(Res.string.source_status_disabled)
+    val name = sourceDisplayName(source)
+    val provider = sourceProviderLabel(source)
+    SourceMenuSheet(
+        key = "source-actions",
+        visible = true,
+        title = name,
+        subtitle = if (isNavidrome && provider != name) "$provider · $count" else count,
+        leading = { SourceIconTile(icon = providerIcon(source), tint = providerTint(source.providerType)) },
+        onDismiss = onDismiss,
+    ) {
+        if (onOpen != null || canSync || isCloud || isNavidrome) {
+            SourceMenuGroup {
+                if (onOpen != null) {
+                    ItemArrowRight(
+                        icon = { ActionIcon(Res.drawable.ic_material_library_music) },
+                        text = { Text(stringResource(Res.string.source_action_open)) },
+                        subText = {},
+                        onClick = onOpen,
+                    )
+                }
+                if (canSync) {
+                    if (onOpen != null) ItemDivider()
+                    Item(
+                        icon = { ActionIcon(Res.drawable.ic_material_refresh) },
+                        text = {
+                            val label = if (source.id == LOCAL_MEDIA_SOURCE_ID) Res.string.source_action_rescan
+                                else Res.string.source_action_sync
+                            Text(stringResource(label))
+                        },
+                        subText = {},
+                        onClick = onSync,
+                    )
+                }
+                if (isCloud || isNavidrome) {
+                    if (onOpen != null || canSync) ItemDivider()
+                    val icon = if (isCloud) Res.drawable.ic_material_person else Res.drawable.ic_material_edit
+                    val label = if (isCloud) Res.string.source_action_manage_account else Res.string.source_action_edit
+                    ItemArrowRight(
+                        icon = { ActionIcon(icon) },
+                        text = { Text(stringResource(label)) },
+                        subText = {},
+                        onClick = onEdit,
+                    )
+                }
+            }
+        }
+        SourceMenuGroup {
+            ItemSwitcher(
+                icon = {
+                    ActionIcon(if (source.enabled) Res.drawable.ic_material_visibility else Res.drawable.ic_material_visibility_off)
+                },
+                text = { Text(stringResource(Res.string.source_enabled_title)) },
+                subText = {
+                    Text(stringResource(if (isCloud) Res.string.source_cloud_enabled_hint else Res.string.source_enabled_hint))
+                },
+                enabled = canChangeEnabled,
+                checked = source.enabled,
+                onCheckedChange = onSetEnabled,
+            )
+        }
+        if (isNavidrome) {
+            SourceMenuGroup {
+                Item(
+                    icon = { ActionIcon(Res.drawable.ic_material_delete, StarTheme.colors.error) },
+                    text = { Text(stringResource(Res.string.source_action_delete), color = StarTheme.colors.error) },
+                    subText = {},
+                    onClick = onDelete,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionIcon(icon: DrawableResource, tint: Color = StarTheme.colors.onSurfaceVariant) {
+    Box(Modifier.size(StarTheme.sizes.actionCompact), contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = vectorResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(StarTheme.sizes.iconDefault),
+            tint = tint,
         )
-    }
-}
-
-@Composable
-private fun SourceActionsSheetContent(
-    sourceName: String,
-    sourceSubtitle: String,
-    sourceIcon: DrawableResource,
-    sourceTint: Color,
-    canSync: Boolean,
-    canEdit: Boolean,
-    canDelete: Boolean,
-    editLabel: String,
-    editIcon: DrawableResource,
-    enabled: Boolean,
-    onSync: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onSetEnabled: (Boolean) -> Unit,
-    onOpen: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    MusicScrollableColumn(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(top = StarTheme.spacing.sm),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(StarTheme.colors.onSurfaceVariant.copy(alpha = 0.3f)),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = StarTheme.spacing.lg, vertical = StarTheme.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-        ) {
-            SourceIconTile(icon = sourceIcon, tint = sourceTint, size = 52.dp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs)) {
-                Text(
-                    text = sourceName,
-                    style = StarTheme.typography.sectionTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (sourceSubtitle.isNotBlank()) {
-                    Text(
-                        text = sourceSubtitle,
-                        style = StarTheme.typography.caption,
-                        color = StarTheme.colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            AppIconButton(modifier = Modifier.size(40.dp), onClick = onDismiss) {
-                Icon(
-                    imageVector = vectorResource(Res.drawable.ic_material_clear),
-                    contentDescription = stringResource(Res.string.close),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = StarTheme.spacing.lg)
-                .padding(bottom = StarTheme.spacing.xxl),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-        ) {
-            val actions = buildList {
-                if (onOpen != null) add(SourceActionItem(Res.drawable.ic_material_source, stringResource(Res.string.source_action_open), sourceTint, onOpen))
-                if (canSync) add(SourceActionItem(Res.drawable.ic_material_refresh, stringResource(Res.string.source_action_sync), sourceTint, onSync))
-                if (canEdit) add(SourceActionItem(editIcon, editLabel, sourceTint, onEdit))
-                if (canDelete) add(SourceActionItem(Res.drawable.ic_material_delete, stringResource(Res.string.source_action_delete), StarTheme.colors.error, onDelete))
-            }
-            if (actions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.md)) {
-                    actions.chunked(2).forEach { rowActions ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                        ) {
-                            rowActions.forEach { action ->
-                                SourceActionCard(
-                                    action = action,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                )
-                            }
-                            if (rowActions.size == 1) Box(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            AppCard(
-                backgroundColor = StarTheme.colors.surface,
-                shape = StarTheme.shapes.button,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(StarTheme.spacing.lg),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.md),
-                ) {
-                    SourceIconTile(
-                        icon = Res.drawable.ic_material_hide_source,
-                        tint = if (enabled) StarTheme.colors.primary else StarTheme.colors.onSurfaceVariant,
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxs)) {
-                        Text(text = stringResource(Res.string.source_enabled_title), style = StarTheme.typography.labelStrong)
-                        Text(
-                            text = stringResource(Res.string.source_enabled_hint),
-                            style = StarTheme.typography.caption,
-                            color = StarTheme.colors.onSurfaceVariant,
-                        )
-                    }
-                    AppSwitch(checked = enabled, onCheckedChange = onSetEnabled)
-                }
-            }
-        }
-    }
-}
-
-private data class SourceActionItem(
-    val icon: DrawableResource,
-    val label: String,
-    val tint: Color,
-    val onClick: () -> Unit,
-)
-
-@Composable
-private fun SourceActionCard(action: SourceActionItem, modifier: Modifier = Modifier) {
-    val destructive = action.tint == StarTheme.colors.error
-    AppCard(
-        backgroundColor = if (destructive) StarTheme.colors.errorContainer else StarTheme.colors.surface,
-        shape = StarTheme.shapes.button,
-        modifier = modifier.clickable(onClick = action.onClick),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(StarTheme.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(StarTheme.spacing.sm),
-        ) {
-            SourceIconTile(icon = action.icon, tint = action.tint, size = 44.dp)
-            Text(
-                text = action.label,
-                style = StarTheme.typography.labelStrong,
-                color = if (destructive) StarTheme.colors.error else StarTheme.colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 

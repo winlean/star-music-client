@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.platform.usesMacShortcutSymbols
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.shortcuts_action_back_forward
@@ -68,19 +67,7 @@ internal fun KeyboardShortcutsSheet() {
     val altKey = if (usesMacShortcutSymbols) "⌥" else "Alt"
     val playbackRows = playbackLegendRows(primaryKey)
     val navigationRows = navigationLegendRows(primaryKey, altKey)
-    MusicLazyColumn(modifier = Modifier.fillMaxWidth()) {
-        item(key = "title") {
-            Text(
-                text = stringResource(Res.string.shortcuts_title),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = adaptiveContentHorizontalPadding)
-                    .padding(horizontal = StarTheme.spacing.lg)
-                    .padding(top = StarTheme.spacing.lg, bottom = StarTheme.spacing.sm),
-                color = StarTheme.colors.onSurface,
-                style = StarTheme.typography.sectionTitle,
-            )
-        }
+    MusicMenuList(stringResource(Res.string.shortcuts_title)) {
         item(key = "playback-title") {
             ShortcutSectionTitle(stringResource(Res.string.shortcuts_section_playback))
         }

@@ -207,7 +207,7 @@ class StarMusicCloudProvider internal constructor(
             val code = when (error.status) {
                 401, 403 -> ProviderErrorCode.UNAUTHORIZED
                 404 -> ProviderErrorCode.NOT_FOUND
-                429 -> ProviderErrorCode.RATE_LIMITED
+                429, 503 -> ProviderErrorCode.RATE_LIMITED
                 in 500..599 -> ProviderErrorCode.NETWORK
                 else -> ProviderErrorCode.IO
             }

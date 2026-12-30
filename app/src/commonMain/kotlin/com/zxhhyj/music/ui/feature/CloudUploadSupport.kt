@@ -27,6 +27,7 @@ import com.zxhhyj.music.resources.cloud_upload_cancelled
 import com.zxhhyj.music.resources.cloud_upload_cancelling
 import com.zxhhyj.music.resources.cloud_upload_completing
 import com.zxhhyj.music.resources.cloud_upload_failed
+import com.zxhhyj.music.resources.cloud_upload_busy
 import com.zxhhyj.music.resources.cloud_upload_invalid_file
 import com.zxhhyj.music.resources.cloud_upload_pick_mp3
 import com.zxhhyj.music.resources.cloud_upload_preparing
@@ -71,7 +72,7 @@ internal val CLOUD_UPLOAD_SUFFIXES: List<String> = listOf("mp3", "flac", "m4a", 
 
 internal enum class CloudUploadPhase {
     Idle, Choosing, Preparing, Uploading, Completing, Cancelling, Success, Cancelled,
-    InvalidFile, Failed, RefreshFailed, QuotaExceeded, StorageFull,
+    InvalidFile, Failed, RefreshFailed, QuotaExceeded, StorageFull, Busy,
 }
 
 internal fun uploadFailurePhase(completed: Boolean, error: Exception): CloudUploadPhase {
@@ -79,6 +80,7 @@ internal fun uploadFailurePhase(completed: Boolean, error: Exception): CloudUplo
     return when ((error as? CloudHttpException)?.status) {
         402 -> CloudUploadPhase.QuotaExceeded
         507 -> CloudUploadPhase.StorageFull
+        429, 503 -> CloudUploadPhase.Busy
         else -> CloudUploadPhase.Failed
     }
 }
@@ -93,6 +95,7 @@ private val errorCloudUploadPhases = setOf(
     CloudUploadPhase.Failed,
     CloudUploadPhase.QuotaExceeded,
     CloudUploadPhase.StorageFull,
+    CloudUploadPhase.Busy,
     CloudUploadPhase.RefreshFailed,
 )
 
@@ -254,6 +257,7 @@ internal fun CloudUploadActionUi(
             CloudUploadPhase.Cancelled -> stringResource(Res.string.cloud_upload_cancelled)
             CloudUploadPhase.InvalidFile -> stringResource(Res.string.cloud_upload_invalid_file)
             CloudUploadPhase.QuotaExceeded -> stringResource(Res.string.cloud_upload_quota_exceeded)
+            CloudUploadPhase.Busy -> stringResource(Res.string.cloud_upload_busy)
             CloudUploadPhase.StorageFull -> stringResource(Res.string.cloud_upload_storage_full)
             CloudUploadPhase.Failed -> stringResource(Res.string.cloud_upload_failed)
             CloudUploadPhase.RefreshFailed -> stringResource(Res.string.cloud_upload_refresh_failed)

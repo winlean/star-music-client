@@ -10,6 +10,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zxhhyj.music.data.media.SaeRuntime
 import com.zxhhyj.music.di.starInject
+import com.zxhhyj.music.feature.browse.impl.AlbumDetailViewModel
+import com.zxhhyj.music.feature.browse.impl.AlbumListViewModel
+import com.zxhhyj.music.feature.browse.impl.ArtistDetailViewModel
+import com.zxhhyj.music.feature.browse.impl.ArtistListViewModel
+import com.zxhhyj.music.feature.medialibrary.impl.MediaLibrarySettingsViewModel
+import com.zxhhyj.music.feature.medialibrary.impl.MediaLibraryViewModel
+import com.zxhhyj.music.feature.medialibrary.impl.MediaSourceViewModel
+import com.zxhhyj.music.feature.playlist.impl.PlaylistDetailViewModel
+import com.zxhhyj.music.feature.playlist.impl.PlaylistListViewModel
+import com.zxhhyj.music.feature.search.impl.SearchViewModel
 import com.zxhhyj.music.platform.PlatformInfo
 import com.zxhhyj.music.ui.feature.StarLabSettingRows
 import com.zxhhyj.music.ui.feature.StarSettingsLinks
@@ -18,46 +28,33 @@ import com.zxhhyj.music.ui.feature.personalizeSections
 import com.zxhhyj.music.ui.feature.platformExtraPersonalizeSections
 import com.zxhhyj.music.ui.feature.platformExtraPlaybackRows
 import com.zxhhyj.music.ui.feature.playbackSettingRows
-import com.zxhhyj.music.feature.browse.impl.AlbumListViewModel
-import com.zxhhyj.music.feature.playlist.impl.PlaylistListViewModel
-import com.zxhhyj.music.ui.presentation.personalize.PersonalizeOutput
-import com.zxhhyj.music.feature.search.impl.SearchViewModel
-import com.zxhhyj.music.ui.presentation.settings.SettingsOutput
-import com.zxhhyj.music.ui.presentation.tagedit.SongTagEditOutput
-import com.zxhhyj.music.feature.browse.impl.ArtistListViewModel
-import com.zxhhyj.music.ui.navigation.HomeNavigationDestination
 import com.zxhhyj.music.ui.navigation.ScreenDestination
 import com.zxhhyj.music.ui.navigation.SearchScreenTabs
+import com.zxhhyj.music.ui.presentation.personalize.PersonalizeOutput
+import com.zxhhyj.music.ui.presentation.settings.SettingsOutput
+import com.zxhhyj.music.ui.presentation.tagedit.SongTagEditOutput
 import com.zxhhyj.music.ui.screen.about.AboutScreen
 import com.zxhhyj.music.ui.screen.account.AccountScreen
 import com.zxhhyj.music.ui.screen.album.AlbumScreen
-import com.zxhhyj.music.feature.browse.impl.AlbumDetailViewModel
 import com.zxhhyj.music.ui.screen.albumcnt.AlbumCntScreen
+import com.zxhhyj.music.ui.screen.audio.AudioOutputScreen
+import com.zxhhyj.music.ui.screen.audio.AudioScreen
+import com.zxhhyj.music.ui.screen.downloads.DownloadsScreen
 import com.zxhhyj.music.ui.screen.hidesong.HiddenSongScreen
 import com.zxhhyj.music.ui.screen.lab.LabScreen
 import com.zxhhyj.music.ui.screen.lyricconfig.LyricConfigScreen
-import com.zxhhyj.music.feature.medialibrary.impl.MediaLibraryViewModel
 import com.zxhhyj.music.ui.screen.medialib.MediaLibScreen
 import com.zxhhyj.music.ui.screen.medialib.MediaLibrarySettingsScreen
-import com.zxhhyj.music.feature.medialibrary.impl.MediaLibrarySettingsViewModel
-import com.zxhhyj.music.feature.medialibrary.impl.MediaSourceViewModel
 import com.zxhhyj.music.ui.screen.medialib.MediaSourceScreen
-import com.zxhhyj.music.ui.screen.misc.MiscScreen
 import com.zxhhyj.music.ui.screen.more.MoreScreen
 import com.zxhhyj.music.ui.screen.personalize.PersonalizeScreen
 import com.zxhhyj.music.ui.screen.playlist.PlayListScreen
-import com.zxhhyj.music.feature.playlist.impl.PlaylistDetailViewModel
 import com.zxhhyj.music.ui.screen.playlistcnt.PlayListCntScreen
 import com.zxhhyj.music.ui.screen.search.SearchScreen
 import com.zxhhyj.music.ui.screen.singer.SingerScreen
-import com.zxhhyj.music.feature.browse.impl.ArtistDetailViewModel
 import com.zxhhyj.music.ui.screen.singercnt.SingerCntScreen
-import com.zxhhyj.music.ui.screen.downloads.DownloadsScreen
-import com.zxhhyj.music.ui.screen.audio.AudioOutputScreen
-import com.zxhhyj.music.ui.screen.audio.AudioScreen
 import com.zxhhyj.music.ui.screen.stats.StatsScreen
 import com.zxhhyj.music.ui.screen.tagedit.SongTagEditScreen
-import com.zxhhyj.music.ui.screen.theme.ThemeScreen
 import org.koin.core.parameter.parametersOf
 
 /** 按路由渲染内置页面；首页路由会拆成页签。/ Renders built-in pages by route; the home route splits into tabs. */
@@ -65,14 +62,10 @@ import org.koin.core.parameter.parametersOf
 internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
     when (route) {
         ScreenDestination.MediaLibraryKey, ScreenDestination.Main -> MediaLibRoute(shell)
-        ScreenDestination.MoreKey -> MoreScreen(
-            links = StarSettingsLinks,
-            onOpenPage = { shell.coordinator.onSettingsOutput(SettingsOutput.OpenPage(it)) },
-        )
+        ScreenDestination.MoreKey, ScreenDestination.Setting -> SettingsPage(shell)
         ScreenDestination.SearchKey -> SearchRoute(shell, SearchScreenTabs.Single)
         is ScreenDestination.Search -> SearchRoute(shell, route.start)
-        ScreenDestination.MediaLibrarySettings -> MediaLibrarySettingsPage(shell)
-        ScreenDestination.LocalMediaLib -> MediaLibrarySettingsPage(shell)
+        ScreenDestination.MediaLibrarySettings, ScreenDestination.LocalMediaLib -> MediaLibrarySettingsRoute(shell)
         is ScreenDestination.MediaSource -> MediaSourceRoute(shell, route.sourceId)
         ScreenDestination.HiddenSong -> HiddenSongScreen()
         ScreenDestination.Album -> AlbumListRoute(shell)
@@ -85,21 +78,12 @@ internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
         )
         ScreenDestination.PlayList -> PlaylistListRoute(shell)
         is ScreenDestination.PlayListCnt -> PlaylistDetailRoute(shell, route.id)
-        ScreenDestination.Setting -> SettingsPage(shell)
         ScreenDestination.Lyric -> LyricConfigScreen()
-        ScreenDestination.Misc -> MiscScreen(
-            rows = playbackSettingRows(
-                supportsCrossfade = false,
-                supportsSpatial = false,
-                extra = platformExtraPlaybackRows(),
-            ),
-        )
-        ScreenDestination.Personalize -> PersonalizeScreen(
+        ScreenDestination.Personalize, ScreenDestination.Theme -> PersonalizeScreen(
             sections = personalizeSections(platformExtraPersonalizeSections()),
+            onOpenHomeLayout = { shell.coordinator.onPersonalizeOutput(PersonalizeOutput.OpenHomeLayout) },
             onOpenLyricSettings = { shell.coordinator.onPersonalizeOutput(PersonalizeOutput.OpenLyricSettings) },
-            onOpenTheme = { shell.coordinator.onPersonalizeOutput(PersonalizeOutput.OpenTheme) },
         )
-        ScreenDestination.Theme -> ThemeScreen()
         ScreenDestination.Lab -> LabScreen(
             rows = StarLabSettingRows,
         )
@@ -107,7 +91,8 @@ internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
         ScreenDestination.About -> AboutScreen()
         ScreenDestination.Stats -> StatsScreen()
         ScreenDestination.Downloads -> DownloadsScreen()
-        ScreenDestination.Audio -> AudioScreen(
+        ScreenDestination.Audio, ScreenDestination.Misc -> AudioScreen(
+            playbackRows = playbackSettingRows(platformExtraPlaybackRows()),
             onOpenOutputInfo = {
                 shell.coordinator.onSettingsOutput(SettingsOutput.OpenPage(ScreenDestination.AudioOutput))
             },
@@ -116,7 +101,6 @@ internal fun StarPage(route: ScreenDestination, shell: MainNavigationShell) {
     }
 }
 
-/** 首页路由的页签宿主。/ Tab host of the home route. */
 @Composable
 private fun PlaylistListRoute(shell: MainNavigationShell) {
     val viewModel: PlaylistListViewModel = viewModel(
@@ -131,15 +115,11 @@ private fun PlaylistListRoute(shell: MainNavigationShell) {
     PlayListScreen(
         state = state,
         onRetryLoad = viewModel::retryLoad,
+        hasPlaylistSidebar = LocalFullSidebar.current,
         onCreatePlaylist = viewModel::createPlaylist,
         onOpenPlaylistMenu = viewModel::openPlaylistMenu,
         onOpenPlaylist = viewModel::openPlaylist,
     )
-}
-
-@Composable
-private fun MediaLibrarySettingsPage(shell: MainNavigationShell) {
-    MediaLibrarySettingsRoute(shell)
 }
 
 @Composable
@@ -165,6 +145,7 @@ private fun AlbumListRoute(shell: MainNavigationShell) {
     AlbumScreen(
         state = state,
         onRetryLoad = viewModel::retryLoad,
+        onManageLibrary = { shell.coordinator.onSettingsOutput(SettingsOutput.OpenPage(ScreenDestination.MediaLibrarySettings)) },
         onOpenSearch = viewModel::openSearch,
         onOpenAlbum = viewModel::openAlbum,
     )
@@ -185,6 +166,7 @@ private fun ArtistListRoute(shell: MainNavigationShell) {
     SingerScreen(
         state = state,
         onRetryLoad = viewModel::retryLoad,
+        onManageLibrary = { shell.coordinator.onSettingsOutput(SettingsOutput.OpenPage(ScreenDestination.MediaLibrarySettings)) },
         onOpenSearch = viewModel::openSearch,
         onOpenArtist = viewModel::openArtist,
     )
@@ -236,7 +218,7 @@ private fun MediaLibRoute(shell: MainNavigationShell) {
     LaunchedEffect(viewModel) {
         viewModel.outputs.collect { shell.coordinator.onMediaLibraryOutput(it) }
     }
-    MediaLibScreen(component = shell.mediaLib, viewModel = viewModel)
+    MediaLibScreen(component = shell.mediaLib, viewModel = viewModel, hasSidebar = LocalFullSidebar.current)
 }
 
 /** 专辑详情路由；ViewModel 由 nav3 的按条目 store 持有。/ Album-detail route; ViewModel owned by nav3's per-entry store. */

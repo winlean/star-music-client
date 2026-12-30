@@ -71,7 +71,6 @@ dependencyResolutionManagement {
             maven(repoCatalog.getValue("cpf-public"))
             maven(repoCatalog.getValue("cpf-inner"))
             maven(repoCatalog.getValue("winlean-maven"))
-            maven(repoCatalog.getValue("cnb-maven"))
             google {
                 content {
                     includeGroupByRegex("com\\.android.*")
@@ -82,7 +81,7 @@ dependencyResolutionManagement {
             maven(repoCatalog.getValue("maven-central-google"))
             mavenCentral()
         } else {
-            listOf("cpf-public", "cpf-inner", "winlean-maven", "cnb-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
+            listOf("cpf-public", "cpf-inner", "winlean-maven", "aliyun-public", "aliyun-google", "google", "zxhhyj")
                 .forEach { maven(repoCatalog.getValue(it)) }
         }
     }

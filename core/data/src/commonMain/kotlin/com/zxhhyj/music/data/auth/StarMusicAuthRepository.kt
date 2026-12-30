@@ -138,6 +138,7 @@ object StarMusicAuthRepository {
         val response = sdk.uploadRequest(expectedServer, expectedGeneration, sizeBytes) { url, authorization ->
             send(url, authorization).toCloudResponse()
         }
+        if (response.status in 200..299) PlatformCloudTransport.invalidateReads()
         if (response.status == 401) mirrorSession()
         return MusicHttpResponse(response.status, response.body)
     }
@@ -169,6 +170,9 @@ object StarMusicAuthRepository {
 
 /** 平台 HTTP 传输 → SDK 传输。 / Platform transport to the SDK transport. */
 private object PlatformCloudTransport : CloudTransport {
+    private val policy = CloudRequestPolicy()
+    suspend fun invalidateReads() = policy.invalidateReads()
+
     private const val VALIDATION_CACHE_FRESH_MS: Long = 24L * 60 * 60 * 1000
 
     @Volatile
@@ -219,7 +223,16 @@ private object PlatformCloudTransport : CloudTransport {
         url: String,
         headers: Map<String, String>,
         body: String?,
-    ): CloudHttpResponse = mediaHttpTransport.request(method, url, headers, body).toCloudResponse()
+    ): CloudHttpResponse {
+        val response = policy.send(method, url, headers["Authorization"]) {
+            mediaHttpTransport.request(method, url, headers, body)
+        }
+        // Also protect clients built against the earlier SDK snapshot, which treated 503 as legacy.
+        if (response.status == 503 && url.endsWith(StarMusicApiPaths.MEDIA_UPLOAD_GRANTS)) {
+            throw com.zxhhyj.starmusic.cloud.CloudHttpException(response.status, response.body)
+        }
+        return response.toCloudResponse()
+    }
 }
 
 @Serializable

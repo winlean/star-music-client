@@ -21,7 +21,7 @@ import com.zxhhyj.music.resources.playback_error_unsupported_format
 import com.zxhhyj.sae.domain.model.song.SongBean
 import com.zxhhyj.sae.domain.playback.PlaybackFormats
 import com.zxhhyj.sae.util.StableHash
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
                     resolveExternalAudioSong(uri, fallbackMime)
                 }
                 if (song == null) {
-                    ComposeToast.postToast(getString(Res.string.playback_error_unsupported_format))
+                    MusicToast.failure(getString(Res.string.playback_error_unsupported_format))
                     return@launch
                 }
                 PlayerManager.play(listOf(song), 0)

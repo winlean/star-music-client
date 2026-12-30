@@ -2,12 +2,11 @@ package com.zxhhyj.music.ui.screen.main
 
 import androidx.compose.runtime.Composable
 import com.zxhhyj.music.domain.playback.PlayerManager
-import com.zxhhyj.music.ui.dialog.CreatePlayListDialog
 import com.zxhhyj.music.ui.dialog.CustomTimerDialog
 import com.zxhhyj.music.ui.dialog.DeleteSongDialog
 import com.zxhhyj.music.ui.dialog.DeleteSongsDialog
-import com.zxhhyj.music.ui.dialog.EditPlayListTitleDialog
 import com.zxhhyj.music.ui.dialog.MediaLibsEmptyDialog
+import com.zxhhyj.music.ui.dialog.PlaylistNameDialog
 import com.zxhhyj.music.ui.dialog.RefreshLocalMediaLibDialog
 import com.zxhhyj.music.ui.feature.PlayerMenuAction
 import com.zxhhyj.music.ui.navigation.DialogDestination
@@ -16,6 +15,7 @@ import com.zxhhyj.music.ui.navigation.SheetDestination
 import com.zxhhyj.music.ui.sheet.AddToPlayListSheet
 import com.zxhhyj.music.ui.sheet.EqualizerSheet
 import com.zxhhyj.music.ui.sheet.KeyboardShortcutsSheet
+import com.zxhhyj.music.ui.sheet.LibraryLayoutSheet
 import com.zxhhyj.music.ui.sheet.MediaLibMenuSheet
 import com.zxhhyj.music.ui.sheet.OutputSampleRateSheet
 import com.zxhhyj.music.ui.sheet.PlaylistMenuSheet
@@ -31,8 +31,8 @@ import com.zxhhyj.music.ui.sheet.TimerSheet
 internal fun StarDialog(route: DialogDestination, navigator: MainNavigator) {
     when (route) {
         DialogDestination.MediaLibsEmpty -> MediaLibsEmptyDialog(mainNavigation = navigator)
-        DialogDestination.CreatePlayList -> CreatePlayListDialog()
-        is DialogDestination.EditPlayListTitle -> EditPlayListTitleDialog(playListBean = route.model)
+        DialogDestination.CreatePlayList -> PlaylistNameDialog()
+        is DialogDestination.EditPlayListTitle -> PlaylistNameDialog(route.model)
         is DialogDestination.DeleteSong -> DeleteSongDialog(songBean = route.songBean)
         is DialogDestination.DeleteSongs -> DeleteSongsDialog(songs = route.songs)
         DialogDestination.CustomTimer -> CustomTimerDialog()
@@ -53,6 +53,7 @@ internal fun StarSheet(
         is SheetDestination.AddToPlayList -> AddToPlayListSheet(songBean = route.songBean)
         is SheetDestination.PlaylistMenu -> PlaylistMenuSheet(playListBean = route.playListBean)
         SheetDestination.MediaLibMenu -> MediaLibMenuSheet(mainNavigation = navigator)
+        SheetDestination.LibraryLayout -> LibraryLayoutSheet()
         is SheetDestination.SongPanel -> SongPanelSheet(
             mainNavigation = navigator,
             songBean = route.songBean,

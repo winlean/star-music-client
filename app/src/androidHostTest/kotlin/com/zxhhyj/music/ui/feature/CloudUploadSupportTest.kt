@@ -13,6 +13,8 @@ class CloudUploadSupportTest {
     fun quotaAndServerCapacityFailuresAreDistinctFromAnUnconfirmedUpload() {
         assertEquals(CloudUploadPhase.QuotaExceeded, uploadFailurePhase(false, CloudHttpException(402, "")))
         assertEquals(CloudUploadPhase.StorageFull, uploadFailurePhase(false, CloudHttpException(507, "")))
+        assertEquals(CloudUploadPhase.Busy, uploadFailurePhase(false, CloudHttpException(429, "")))
+        assertEquals(CloudUploadPhase.Busy, uploadFailurePhase(false, CloudHttpException(503, "")))
         assertEquals(CloudUploadPhase.Failed, uploadFailurePhase(false, CloudHttpException(500, "")))
         assertEquals(CloudUploadPhase.Failed, uploadFailurePhase(false, IllegalStateException()))
         assertEquals(CloudUploadPhase.RefreshFailed, uploadFailurePhase(true, CloudHttpException(402, "")))

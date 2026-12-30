@@ -1,40 +1,19 @@
 package com.zxhhyj.music.ui.sheet
 
-import com.zxhhyj.music.ui.component.MusicLazyColumn
-import com.zxhhyj.music.domain.settings.SettingsController
-import com.zxhhyj.music.domain.settings.SongSortEnum
-import com.zxhhyj.music.domain.library.MediaLibraryController
-
 import androidx.compose.foundation.layout.fillMaxWidth
-import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.music.domain.library.MediaLibraryController
+import com.zxhhyj.music.domain.settings.SettingsController
+import com.zxhhyj.music.domain.settings.SongSortEnum
 import com.zxhhyj.music.platform.rememberMediaPermissionState
-import com.zxhhyj.music.resources.ic_material_source
-import com.zxhhyj.music.resources.media_library_settings
-import com.zxhhyj.music.ui.navigation.ScreenDestination
-import com.zxhhyj.music.ui.state.rememberComponentState
-import com.zxhhyj.music.ui.navigation.MainNavigator
 import com.zxhhyj.music.resources.Res
-import com.zxhhyj.music.ui.screen.medialib.localLibraryNameResource
-import com.zxhhyj.music.ui.screen.medialib.localMediaImportBusy
-import com.zxhhyj.ui.basic.RoundColumn
-import com.zxhhyj.ui.basic.item.Item
-import com.zxhhyj.ui.basic.item.ItemCheckbox
-import com.zxhhyj.ui.basic.item.ItemDivider
-import com.zxhhyj.ui.basic.item.ItemSpacer
-import com.zxhhyj.ui.basic.item.ItemSubTitle
-import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.vectorResource
-import kotlinx.coroutines.launch
 import com.zxhhyj.music.resources.ascending
 import com.zxhhyj.music.resources.date_modified
 import com.zxhhyj.music.resources.descending
@@ -44,15 +23,34 @@ import com.zxhhyj.music.resources.ic_material_arrow_downward
 import com.zxhhyj.music.resources.ic_material_arrow_upward
 import com.zxhhyj.music.resources.ic_material_person
 import com.zxhhyj.music.resources.ic_material_refresh
+import com.zxhhyj.music.resources.ic_material_source
 import com.zxhhyj.music.resources.ic_material_timer
-import com.zxhhyj.music.resources.shortcut_add
+import com.zxhhyj.music.resources.media_lib
+import com.zxhhyj.music.resources.media_library_settings
 import com.zxhhyj.music.resources.singer_name
 import com.zxhhyj.music.resources.song_duration
 import com.zxhhyj.music.resources.song_name
 import com.zxhhyj.music.resources.sort_by
 import com.zxhhyj.music.resources.source_refresh_all
 import com.zxhhyj.music.ui.dialog.runRefreshAllAndReportFailures
+import com.zxhhyj.music.ui.navigation.MainNavigator
+import com.zxhhyj.music.ui.navigation.ScreenDestination
 import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
+import com.zxhhyj.music.ui.screen.medialib.localLibraryNameResource
+import com.zxhhyj.music.ui.screen.medialib.localMediaImportBusy
+import com.zxhhyj.music.ui.state.rememberComponentState
+import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.ui.basic.Icon
+import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.Text
+import com.zxhhyj.ui.basic.item.Item
+import com.zxhhyj.ui.basic.item.ItemCheckbox
+import com.zxhhyj.ui.basic.item.ItemDivider
+import com.zxhhyj.ui.basic.item.ItemSpacer
+import com.zxhhyj.ui.basic.item.ItemSubTitle
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.vectorResource
 
 private val SongSortEnum.itemName: String
     @Composable get() = when (this) {
@@ -108,12 +106,7 @@ fun MediaLibMenuSheet(
             requestBatchScan()
         }
     }
-    MusicLazyColumn {
-        item {
-            ItemSubTitle {
-                Text(text = stringResource(Res.string.shortcut_add))
-            }
-        }
+    MusicMenuList(stringResource(Res.string.media_lib)) {
         item {
             RoundColumn {
                 Item(

@@ -112,24 +112,15 @@ private val spatialRows: List<SettingsRow> = listOf(
 /** 原生平台共用的「与其他 App 同时播放」设置行。 / Shared co-playback setting row for native platforms. */
 internal val AllowConcurrentPlaybackSettingRow: SettingsRow = switchRow(
     id = "playback.audio-focus",
-    order = 10,
+    order = 60,
     icon = Res.drawable.ic_material_pause,
     title = Res.string.is_playing_with_other_apps,
     checked = { SettingsController.EnableIsPlayingWithOtherApps },
     onCheckedChange = { SettingsController.EnableIsPlayingWithOtherApps = it },
 )
 
-/** 按后端能力与平台附加项组装播放设置行，统一按 order 排序。 / Assembles playback rows from backend capabilities and platform extras, sorted by order. */
-internal fun playbackSettingRows(
-    supportsCrossfade: Boolean,
-    supportsSpatial: Boolean,
-    extra: List<SettingsRow> = emptyList(),
-): List<SettingsRow> = buildList<SettingsRow> {
-    addAll(StarCommonPlaybackSettingRows)
-    if (supportsCrossfade) addAll(crossfadeRows)
-    if (supportsSpatial) addAll(spatialRows)
-    addAll(extra)
-}.sortedBy { it.order }
+internal fun playbackSettingRows(extra: List<SettingsRow> = emptyList()): List<SettingsRow> =
+    (StarCommonPlaybackSettingRows + extra).sortedBy { it.order }
 
 /** 音频页独占的 DSP 设置行：按后端能力提供均衡器入口之外的空间音频与交叉淡化控制。 / DSP rows shown on the audio page. */
 internal fun audioEffectSettingRows(

@@ -124,6 +124,18 @@ static napi_value StarSystemBridgeJs(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
+static napi_value StarSpatialAudioStatusJs(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {};
+    int32_t supported = -1, enabled = -1;
+    if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) == napi_ok && argc == 2 &&
+        napi_get_value_int32(env, args[0], &supported) == napi_ok &&
+        napi_get_value_int32(env, args[1], &enabled) == napi_ok) {
+        StarSpatialAudioStatus(supported, enabled);
+    }
+    return nullptr;
+}
+
 // ArkTS: StarMediaSessionCommand(action, positionMs) —— 转发播控中心命令回 Kotlin。
 static napi_value StarMediaSessionCommandJs(napi_env env, napi_callback_info info) {
     size_t argc = 2;
@@ -269,6 +281,7 @@ static napi_value Init(napi_env env, napi_value exports) {
             {"StarMediaBridge", nullptr, StarMediaBridgeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarMediaPickResult", nullptr, StarMediaPickResultJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarSystemBridge", nullptr, StarSystemBridgeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+            {"StarSpatialAudioStatus", nullptr, StarSpatialAudioStatusJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarMediaSessionCommand", nullptr, StarMediaSessionCommandJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarFlushPendingWrites", nullptr, StarFlushPendingWritesJs, nullptr, nullptr, nullptr, napi_default, nullptr},
             {"StarOpenExternalUri", nullptr, StarOpenExternalUriJs, nullptr, nullptr, nullptr, napi_default, nullptr},

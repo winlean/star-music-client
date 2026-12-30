@@ -1,12 +1,14 @@
 package com.zxhhyj.music.ui.item
 
-import androidx.compose.runtime.State
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.zxhhyj.music.domain.library.DeviceDownload
+import com.zxhhyj.music.domain.library.DeviceDownloads
 import com.zxhhyj.music.domain.library.MediaCatalog
 import com.zxhhyj.music.domain.model.playlist.PlayListBean
-import com.zxhhyj.sae.domain.model.media.DownloadState
 import com.zxhhyj.sae.domain.model.song.SongBean
 
 /** 当前媒体目录快照；由 app 在根界面提供。 / Current media catalog snapshot provided by the host app. */
@@ -38,7 +40,13 @@ val EmptySongActions: SongActions = object : SongActions {
 /** 宿主提供的浮层动作。 / Overlay actions provided by the host. */
 val LocalSongActions = staticCompositionLocalOf { EmptySongActions }
 
-/** 根界面只提供稳定的状态引用，由可见的远程歌曲标签按缓存键观察进度。 */
-val LocalDownloadStates = staticCompositionLocalOf<State<Map<String, DownloadState>>> {
-    mutableStateOf(emptyMap())
+/** Explicit downloads only. Playback cache events never invalidate song rows. */
+val LocalDeviceDownloads = staticCompositionLocalOf<DeviceDownloads?> { null }
+
+@Composable
+fun deviceDownloadFor(song: SongBean): DeviceDownload? {
+    val downloads = LocalDeviceDownloads.current ?: return null
+    return remember(downloads, song.sourceId, song.data) {
+        derivedStateOf { downloads.stateOf(song) }
+    }.value
 }

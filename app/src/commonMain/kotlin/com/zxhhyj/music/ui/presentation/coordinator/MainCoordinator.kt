@@ -39,6 +39,9 @@ class MainCoordinator(
             MediaLibraryOutput.OpenPlaylists -> navigation.openPage(ScreenDestination.PlayList)
             MediaLibraryOutput.OpenAlbums -> navigation.openPage(ScreenDestination.Album)
             MediaLibraryOutput.OpenSingers -> navigation.openPage(ScreenDestination.Singer)
+            is MediaLibraryOutput.OpenAlbum -> navigation.openPage(ScreenDestination.AlbumCnt(output.name))
+            is MediaLibraryOutput.OpenArtist -> navigation.openPage(ScreenDestination.SingerCnt(output.name))
+            MediaLibraryOutput.OpenHomeLayout -> navigation.showSheet(SheetDestination.LibraryLayout)
             MediaLibraryOutput.OpenLibrarySettings -> navigation.openPage(ScreenDestination.MediaLibrarySettings)
             MediaLibraryOutput.OpenLibraryMenu -> navigation.showSheet(SheetDestination.MediaLibMenu)
             is MediaLibraryOutput.RequestDeleteSongs ->
@@ -76,8 +79,8 @@ class MainCoordinator(
 
     fun onPersonalizeOutput(output: PersonalizeOutput) {
         when (output) {
+            PersonalizeOutput.OpenHomeLayout -> navigation.showSheet(SheetDestination.LibraryLayout)
             PersonalizeOutput.OpenLyricSettings -> navigation.openPage(ScreenDestination.Lyric)
-            PersonalizeOutput.OpenTheme -> navigation.openPage(ScreenDestination.Theme)
         }
     }
 

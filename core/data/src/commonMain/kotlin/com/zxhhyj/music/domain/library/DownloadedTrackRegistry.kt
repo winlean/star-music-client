@@ -1,5 +1,6 @@
 package com.zxhhyj.music.domain.library
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.zxhhyj.music.data.settings.mutableSettingStateOf
@@ -96,7 +97,9 @@ object DownloadedTrackRegistry {
 
     fun all(): List<DownloadedTrack> = tracks
 
-    fun find(cacheKey: String): DownloadedTrack? = tracks.downloadedTrackOf(cacheKey)
+    private val byKey by derivedStateOf { tracks.associateBy { it.cacheKey } }
+
+    fun find(cacheKey: String): DownloadedTrack? = byKey[cacheKey]
 
     /** 只返回属于指定账号来源的下载记录；未登录/无来源时不可见。 */
     fun visibleTo(sourceId: String?): List<DownloadedTrack> =

@@ -16,14 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * 云端歌曲下载状态：列表里的「未下载」图标在播放/编辑触发下载后变成进度，完成后变成已缓存。
- *
- * 状态按 `sourceId:itemKey` 的稳定 key 保存；缓存判定复用播放器写缓存时的 key 算法。
- * Download state for cloud songs: the "not downloaded" icon in lists turns into progress when playback
- * or editing triggers a download, then becomes cached. States are keyed by the stable `sourceId:itemKey`
- * and cache detection reuses the players' cache-key algorithm.
- */
+/** 播放和编辑共享的临时缓存。用户主动下载的副本由 DownloadedTrackRegistry 管理。 */
 object MediaDownloadController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -70,13 +63,35 @@ object MediaDownloadController {
         return removed
     }
 
+    fun onPlaybackProgress(sourceId: String, itemKey: String, fraction: Float?) {
+        val key = playbackCacheKey(sourceId, itemKey)
+        _states.update { it.withPlaybackProgress(key, DownloadState.Streaming(fraction?.coerceIn(0f, 1f))) }
+    }
+
+    fun onPlaybackStopped(sourceId: String, itemKey: String) {
+        val key = playbackCacheKey(sourceId, itemKey)
+        _states.update { it.withPlaybackProgress(key, null) }
+    }
+
     fun onProgress(sourceId: String, itemKey: String, fraction: Float?) {
         val key = playbackCacheKey(sourceId, itemKey)
-        _states.update { it + (key to DownloadState.Downloading(fraction?.coerceIn(0f, 1f))) }
+        _states.update {
+            if (it[key] == DownloadState.Cached) it
+            else it + (key to DownloadState.Downloading(fraction?.coerceIn(0f, 1f)))
+        }
+    }
+
+    fun onEditCancelled(sourceId: String, itemKey: String) {
+        val key = playbackCacheKey(sourceId, itemKey)
+        _states.update { if (it[key] is DownloadState.Downloading) it - key else it }
+    }
+
+    fun markCached(sourceId: String, itemKey: String) {
+        _states.update { it + (playbackCacheKey(sourceId, itemKey) to DownloadState.Cached) }
     }
 
     fun onCached(sourceId: String, itemKey: String) {
-        _states.update { it + (playbackCacheKey(sourceId, itemKey) to DownloadState.Cached) }
+        markCached(sourceId, itemKey)
         // 下载完成立即用官方 TagLib 回填标签，并刷新列表/当前播放条，不必等下次启动。
         // Backfill tags with official TagLib right after the download finishes and refresh lists now.
         scope.launch {
@@ -98,7 +113,8 @@ object MediaDownloadController {
     }
 
     fun onFailed(sourceId: String, itemKey: String, message: String?) {
-        _states.update { it + (playbackCacheKey(sourceId, itemKey) to DownloadState.Failed(message)) }
+        val key = playbackCacheKey(sourceId, itemKey)
+        _states.update { if (it[key] == DownloadState.Cached) it else it + (key to DownloadState.Failed(message)) }
     }
 
     /** 本地歌曲不参与下载状态。 / Local songs have no download state. */
@@ -106,6 +122,16 @@ object MediaDownloadController {
         if (song.sourceId == null || song.sourceId == LOCAL_MEDIA_SOURCE_ID) return DownloadState.Cached
         return if (isCached(song)) DownloadState.Cached else DownloadState.NotCached
     }
+}
+
+/** A stream may outlive a complete file download for the same song. Only discard its own progress. */
+internal fun Map<String, DownloadState>.withPlaybackProgress(
+    key: String,
+    progress: DownloadState.Streaming?,
+): Map<String, DownloadState> = when {
+    progress == null -> if (this[key] is DownloadState.Streaming) this - key else this
+    this[key] == DownloadState.Cached || this[key] is DownloadState.Downloading -> this
+    else -> this + (key to progress)
 }
 
 /** 清空缓存目录的纯逻辑，便于用假 MediaDataSource 测试。 */

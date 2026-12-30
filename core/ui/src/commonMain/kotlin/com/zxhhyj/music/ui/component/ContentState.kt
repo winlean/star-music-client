@@ -16,6 +16,7 @@ import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.LoadingContent
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.theme.StarTheme
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -49,11 +50,15 @@ fun ErrorContent(
 fun EmptyContent(
     modifier: Modifier = Modifier.fillMaxSize(),
     message: String? = null,
+    title: String = stringResource(Res.string.nothing),
+    icon: DrawableResource = Res.drawable.ic_material_star_border,
+    action: (@Composable () -> Unit)? = null,
 ) {
     com.zxhhyj.ui.basic.EmptyContent(
-        title = stringResource(Res.string.nothing),
+        title = title,
         modifier = modifier,
         message = message,
-        icon = { Icon(vectorResource(Res.drawable.ic_material_star_border), contentDescription = null) },
+        icon = { Icon(vectorResource(icon), contentDescription = null) },
+        action = action,
     )
 }

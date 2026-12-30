@@ -3,6 +3,7 @@ package com.zxhhyj.music.data.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.zxhhyj.music.domain.model.playlist.PlayMemoryBean
+import com.zxhhyj.music.domain.settings.LibraryHomeLayout
 import com.zxhhyj.music.domain.settings.SongSortEnum
 import com.zxhhyj.music.data.settings.mutableSettingStateOf
 import com.zxhhyj.sae.domain.model.playback.PlayMode as PlayerPlayMode
@@ -73,6 +74,13 @@ object SettingRepository {
         initialValue = 800
     )
 
+    var PurePlayback by mutableSettingStateOf(
+        key = "PurePlayback",
+        initialValue = false
+    )
+
+    val EffectivePlaybackSpeed: Float get() = if (PurePlayback) 1f else PlaybackSpeed.coerceIn(0.5f, 4f)
+
     /** 立体声空间化 / Stereo spatialization. */
     var EnableSpatialAudio by mutableSettingStateOf(
         key = "EnableSpatialAudio",
@@ -107,6 +115,12 @@ object SettingRepository {
     var EnableShowSoundQualityLabel by mutableSettingStateOf(
         key = "EnableShowSoundQualityLabel",
         initialValue = true
+    )
+
+    var HomeLayout by mutableSettingStateOf(
+        key = "LibraryHomeLayout",
+        initialValue = LibraryHomeLayout(),
+        serializer = LibraryHomeLayout.serializer(),
     )
 
     /**
@@ -162,6 +176,12 @@ object SettingRepository {
      */
     var EqualizerConfig: IntArray? by mutableSettingStateOf(
         key = "EqualizerConfig",
+        initialValue = null
+    )
+
+    // Keep the last manual curve when switching to a preset.
+    var CustomEqualizerConfig: IntArray? by mutableSettingStateOf(
+        key = "CustomEqualizerConfig",
         initialValue = null
     )
 

@@ -1,4 +1,5 @@
 import { common, ConfigurationConstant, Want, wantAgent, WantAgent } from '@kit.AbilityKit';
+import { audio } from '@kit.AudioKit';
 import { avSession } from '@kit.AVSessionKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -7,7 +8,7 @@ import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { StarDetachBridge, StarFlushPendingWrites, StarMediaSessionCommand } from 'libentry.so';
+import { StarDetachBridge, StarFlushPendingWrites, StarMediaSessionCommand, StarSpatialAudioStatus } from 'libentry.so';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'StarMusicSystem';
@@ -58,6 +59,65 @@ export class SystemBridge {
   private navigationLight: boolean;
   private backgroundRunning: boolean = false;
   private destroyed: boolean = false;
+
+  private spatialManager?: audio.AudioSpatializationManager;
+  private routingManager?: audio.AudioRoutingManager;
+  private musicRenderer?: audio.AudioRendererInfo;
+  private readonly onSpatialChange = (_enabled: boolean): void => this.refreshSpatialAudio();
+  private readonly onMusicRouteChange = (_devices: audio.AudioDeviceDescriptors): void => this.refreshSpatialAudio();
+
+  // Spatialization is optional. Neither a missing property nor a failed query means "off".
+  observeSpatialAudio(): void {
+    if (this.destroyed || !canIUse('SystemCapability.Multimedia.Audio.Core') ||
+      !canIUse('SystemCapability.Multimedia.Audio.Spatialization')) {
+      return;
+    }
+    if (!this.musicRenderer) {
+      this.musicRenderer = { usage: audio.StreamUsage.STREAM_USAGE_MUSIC, rendererFlags: 0 };
+    }
+    if (!this.spatialManager) {
+      try {
+        const manager = audio.getAudioManager().getSpatializationManager();
+        manager.on('spatializationEnabledChangeForCurrentDevice', this.onSpatialChange);
+        this.spatialManager = manager;
+      } catch (_) {
+        hilog.debug(DOMAIN, TAG, 'Spatial audio switch unavailable');
+      }
+    }
+    if (!this.routingManager) {
+      try {
+        const manager = audio.getAudioManager().getRoutingManager();
+        manager.on('preferOutputDeviceChangeForRendererInfo', this.musicRenderer, this.onMusicRouteChange);
+        this.routingManager = manager;
+      } catch (_) {
+        hilog.debug(DOMAIN, TAG, 'Music routing unavailable');
+      }
+    }
+    this.refreshSpatialAudio();
+  }
+
+  private refreshSpatialAudio(): void {
+    if (this.destroyed || !this.musicRenderer) {
+      return;
+    }
+    let supported: boolean | undefined = undefined;
+    let enabled: boolean | undefined = undefined;
+    try {
+      const devices = this.routingManager?.getPreferredOutputDeviceForRendererInfoSync(this.musicRenderer);
+      if (devices && devices.length > 0) {
+        supported = devices[0].spatializationSupported;
+      }
+    } catch (_) {
+      hilog.debug(DOMAIN, TAG, 'No preferred music device');
+    }
+    try {
+      enabled = this.spatialManager?.isSpatializationEnabledForCurrentDevice();
+    } catch (_) {
+      hilog.debug(DOMAIN, TAG, 'Cannot query spatial audio switch');
+    }
+    StarSpatialAudioStatus(supported === undefined ? -1 : (supported ? 1 : 0),
+      enabled === undefined ? -1 : (enabled ? 1 : 0));
+  }
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -114,6 +174,16 @@ export class SystemBridge {
       return;
     }
     this.destroyed = true;
+    try {
+      this.spatialManager?.off('spatializationEnabledChangeForCurrentDevice', this.onSpatialChange);
+    } catch (_) {
+      hilog.debug(DOMAIN, TAG, 'Spatial audio listener already detached');
+    }
+    try {
+      this.routingManager?.off('preferOutputDeviceChangeForRendererInfo', this.onMusicRouteChange);
+    } catch (_) {
+      hilog.debug(DOMAIN, TAG, 'Music route listener already detached');
+    }
     StarDetachBridge(this);
     this.currentTrack = undefined;
     this.pendingProgress = undefined;

@@ -36,7 +36,7 @@ import com.zxhhyj.sae.platform.audio.DefaultEffectRackFactory
 import com.zxhhyj.sae.platform.createPcmF32MusicPlayer
 import com.zxhhyj.sae.platform.setOhosMixWithOthers
 import com.zxhhyj.sae.util.StableHash
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
 import org.jetbrains.compose.resources.getString
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
@@ -194,7 +194,7 @@ fun createStarMusicArkUI(env: napi_env): napi_value {
             player.pause,
             player.duration,
             player.progress,
-            snapshotFlow { SettingsController.PlaybackSpeed.coerceIn(0.5f, 4f) },
+            snapshotFlow { SettingsController.EffectivePlaybackSpeed },
         ) { song, paused, duration, progress, speed ->
             OhosPlaybackSnapshot(song, paused, duration, progress, speed)
         }
@@ -256,7 +256,10 @@ fun createStarMusicArkUI(env: napi_env): napi_value {
             createPlayer = {
                 createPcmF32MusicPlayer(
                     decoderFactory = OhosAudioDecoderFactory(),
-                    sinkFactory = OhosAudioSinkFactory(onAudioEvent = audioEvents::emit),
+                    sinkFactory = OhosAudioSinkFactory(
+                        onAudioEvent = audioEvents::emit,
+                        spatialization = { OhosSystemBridge.spatialization },
+                    ),
                     dataSource = mediaDataSource,
                     effectRackFactory = DefaultEffectRackFactory(),
                     hooks = SaeRuntime.playbackHooks,
@@ -319,7 +322,7 @@ private suspend fun playExternalOhosUri(uri: String) {
             return
         }
         if (!PlaybackFormats.supportsFileName(uri)) {
-            ComposeToast.postToast(getString(Res.string.playback_error_unsupported_format))
+            MusicToast.failure(getString(Res.string.playback_error_unsupported_format))
             return
         }
         val song = runCatching { mediaLibrary.readSong(uri, id = null) }.getOrNull() ?: run {

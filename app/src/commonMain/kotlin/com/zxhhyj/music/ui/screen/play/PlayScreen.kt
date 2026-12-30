@@ -29,12 +29,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.ui.component.MusicScrollableColumn
 import com.zxhhyj.music.domain.playback.PlayerManager
+import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.ic_play
 import com.zxhhyj.music.resources.open_media_library
@@ -114,6 +117,7 @@ fun PlayScreen(
     panelController: PanelController,
     onOpenLibrary: () -> Unit = {},
     state: PlaybackPageState = rememberPlaybackPageState(),
+    coveredBySheet: Boolean = false,
 ) {
     val song by PlayerManager.currentSong.collectAsState()
     val queue by PlayerManager.playlist.collectAsState()
@@ -121,8 +125,12 @@ fun PlayScreen(
     val duration by PlayerManager.duration.collectAsState()
     val paused by PlayerManager.pause.collectAsState()
     val active = panelController.panelState == PanelState.EXPANDED
-    val progress = rememberPlaybackProgress(active, song?.playbackKey, index)
-    val playback = PlaybackSnapshot(song, queue.orEmpty(), index, progress, duration, paused)
+    val progress = rememberPlaybackProgress(active && !coveredBySheet, song?.playbackKey, index)
+    val lyrics = rememberPlaybackLyrics(
+        song = song,
+        enabled = SettingsController.AgreePrivacyPolicy && (active || !paused),
+    )
+    val playback = PlaybackSnapshot(song, queue.orEmpty(), index, progress, duration, paused, lyrics)
     val globalColors = StarTheme.colors
     val artworkColors = remember(globalColors) {
         starDarkColorScheme(primary = globalColors.primary).copy(
@@ -153,12 +161,13 @@ fun PlayScreen(
                 AlbumMotionBlur(
                     modifier = Modifier.fillMaxSize(),
                     albumUrl = song?.coverUrl,
-                    paused = !active,
+                    paused = !active || coveredBySheet,
                 )
             }
             AppScaffold(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (coveredBySheet) Modifier.blur(10.dp) else Modifier)
                     .safeDrawingPadding(),
                 adaptiveContent = false,
             ) { padding ->
@@ -172,7 +181,6 @@ fun PlayScreen(
                             playback = playback,
                             state = state,
                             active = active,
-
                         )
                     }
                 }

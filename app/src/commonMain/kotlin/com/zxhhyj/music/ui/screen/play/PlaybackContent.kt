@@ -48,6 +48,7 @@ import com.zxhhyj.music.resources.lyric
 import com.zxhhyj.music.resources.playback_queue
 import com.zxhhyj.music.resources.playback_tab_player
 import com.zxhhyj.music.ui.media.Lyric
+import com.zxhhyj.ui.basic.CircularProgressIndicator
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.WindowHeightSizeClass
 import com.zxhhyj.ui.theme.WindowSizeClass
@@ -64,7 +65,6 @@ internal fun PlaybackContent(
     playback: PlaybackSnapshot,
     state: PlaybackPageState,
     active: Boolean,
-
 ) {
     val windowSizeClass = calculateWindowSizeClass()
     val wide = windowSizeClass.usesWidePlayback
@@ -74,21 +74,18 @@ internal fun PlaybackContent(
     KeepScreenOn(enable = active && lyricVisible && !playback.paused && playback.song != null)
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = gutter, vertical = StarTheme.spacing.md),
+        modifier = Modifier.fillMaxSize().padding(vertical = StarTheme.spacing.md),
         contentAlignment = Alignment.TopCenter,
     ) {
         if (wide) {
             Row(
-                modifier = Modifier.widthIn(max = StarTheme.layout.contentMaxWidth).fillMaxSize(),
+                modifier = Modifier.padding(horizontal = gutter).widthIn(max = StarTheme.layout.contentMaxWidth).fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(StarTheme.spacing.xxxl),
             ) {
                 PlaybackController(
                     modifier = Modifier.weight(1f).fillMaxSize(),
                     playback = playback,
                     active = active,
-                    scrollable = false,
                 )
                 Column(
                     modifier = Modifier.weight(1f).fillMaxSize(),
@@ -113,7 +110,7 @@ internal fun PlaybackContent(
                 state = state,
                 active = active,
                 gutter = gutter,
-                showArtwork = regularHeight,
+                regularHeight = regularHeight,
             )
         }
     }
@@ -217,25 +214,28 @@ internal fun PlaybackDetails(
             val forward = targetState.ordinal >= initialState.ordinal
             val shift: (Int) -> Int = { width -> (width / 10) * if (forward) 1 else -1 }
             val exitShift: (Int) -> Int = { width -> (width / 14) * if (forward) -1 else 1 }
-            (fadeIn(tween(280, easing = naturalEase)) +
-                slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 340f), shift)) togetherWith
-                (fadeOut(tween(180, easing = naturalEase)) +
-                    slideOutHorizontally(tween(240, easing = naturalEase), exitShift))
+            (fadeIn(tween(150, easing = naturalEase)) +
+                slideInHorizontally(tween(180, easing = naturalEase), shift)) togetherWith
+                (fadeOut(tween(100, easing = naturalEase)) +
+                    slideOutHorizontally(tween(150, easing = naturalEase), exitShift))
         },
         label = "playback_details_tab",
     ) { targetTab ->
         when (targetTab) {
             PlaybackTab.Queue -> PlaybackQueue(Modifier.fillMaxSize(), playback, active)
             PlaybackTab.Lyric -> {
-                val fetchedLyrics = rememberFetchedLyrics(playback.song)
-                key(playback.song?.playbackKey, playback.song?.lyric, fetchedLyrics) {
+                if (playback.lyrics == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (active) CircularProgressIndicator()
+                    }
+                } else key(playback.song?.playbackKey) {
                     Lyric(
                         modifier = Modifier.fillMaxSize(),
                         lyricItemModifier = Modifier.padding(
                             horizontal = StarTheme.spacing.lg,
                             vertical = StarTheme.spacing.md,
                         ),
-                        lyric = playback.song?.lyric?.takeIf { it.isNotBlank() } ?: fetchedLyrics,
+                        document = playback.lyrics,
                         liveTime = playback.progress,
                         translation = SettingsController.EnableLyricsTranslation,
                         paused = !active || playback.paused,

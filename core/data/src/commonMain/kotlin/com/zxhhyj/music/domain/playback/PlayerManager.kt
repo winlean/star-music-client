@@ -101,8 +101,9 @@ object PlayerManager {
             MediaDownloadController.onCached(sourceId, itemKey)
         }
         SaeRuntime.playbackHooks.onPlaybackDownloadProgress = { sourceId, itemKey, fraction ->
-            MediaDownloadController.onProgress(sourceId, itemKey, fraction)
+            MediaDownloadController.onPlaybackProgress(sourceId, itemKey, fraction)
         }
+        SaeRuntime.playbackHooks.onPlaybackDownloadStopped = MediaDownloadController::onPlaybackStopped
     }
 
     /** 设置预载完成后再恢复 DSP，不能由系统冷启动提前读取设置。/ Restores DSP after settings preload, not when the OS first touches the player. */
@@ -146,9 +147,11 @@ object PlayerManager {
             mediaDataSource.localize(source) { fraction ->
                 MediaDownloadController.onProgress(ref.sourceId, ref.itemKey, fraction)
             }.also {
-                // 编辑前下载完成也要刷新标签，后续写入基于最新元数据。                MediaDownloadController.onCached(ref.sourceId, ref.itemKey)
+                // TagEditingService updates the metadata after the edit. Avoid racing it with a second read.
+                MediaDownloadController.markCached(ref.sourceId, ref.itemKey)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
+            MediaDownloadController.onEditCancelled(ref.sourceId, ref.itemKey)
             throw e
         } catch (e: Exception) {
             MediaDownloadController.onFailed(ref.sourceId, ref.itemKey, e.message)

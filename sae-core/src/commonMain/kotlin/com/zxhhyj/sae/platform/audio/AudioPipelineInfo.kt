@@ -10,6 +10,16 @@ package com.zxhhyj.sae.platform.audio
 data class AudioPipelineInfo(
     val output: AudioOutputInfo?,
     val decoder: AudioDecoderInfo?,
+    val source: AudioSourceInfo? = null,
+    val purePlayback: Boolean? = null,
+)
+
+/** The opened audio stream, before decoding, downmixing and resampling. */
+data class AudioSourceInfo(
+    val codec: String?,
+    val sampleRate: Int?,
+    val bitsPerSample: Int?,
+    val channels: Int?,
 )
 
 /** 送往设备的 PCM 采样编码。 / PCM sample encoding handed to the device. */
@@ -47,7 +57,7 @@ data class AudioOutputInfo(
     val encoding: PcmEncoding?,
     /** 输出缓冲区大小（帧）。 / Output buffer size in frames. */
     val bufferFrames: Int? = null,
-    /** 设备原生采样率；与 [sampleRate] 不同时由系统混音器重采样。 / Native device rate; the system mixer resamples when it differs. */
+    /** Platform-reported mix rate only. Never infer a DAC rate from supported rates. */
     val deviceSampleRate: Int? = null,
     /** 当前路由设备；未打开输出流或平台不提供时为 null。 / Current route; null when no stream is open or unsupported. */
     val device: AudioOutputDevice? = null,
@@ -55,6 +65,20 @@ data class AudioOutputInfo(
     val streamActive: Boolean = false,
     /** 当前设备上报支持的采样率列表（Hz）；未知时为空。 / Sample rates reported by the active device in Hz; empty when unknown. */
     val supportedSampleRates: List<Int> = emptyList(),
+    /** Format-specific capability, never proof of the path selected by the system. */
+    val directPlaybackSupported: Boolean? = null,
+    val spatialization: SystemSpatialization? = null,
+    /** Per-renderer effect mode read back from OHAudio. */
+    val systemEffectsDisabled: Boolean? = null,
+    val preferredDevice: Boolean = false,
+)
+
+/** Unknown properties are omitted. The system switch alone cannot establish actual rendering. */
+data class SystemSpatialization(
+    val deviceSupported: Boolean? = null,
+    val enabled: Boolean? = null,
+    val formatSupported: Boolean? = null,
+    val excludedByApp: Boolean = false,
 )
 
 /** 解码后端能力。 / Decoder backend capabilities. */

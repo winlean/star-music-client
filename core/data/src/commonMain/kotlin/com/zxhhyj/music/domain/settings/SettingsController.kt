@@ -48,6 +48,12 @@ object SettingsController {
         get() = SettingRepository.CrossfadeDurationMs
         set(value) { SettingRepository.CrossfadeDurationMs = value }
 
+    var PurePlayback: Boolean
+        get() = SettingRepository.PurePlayback
+        set(value) { SettingRepository.PurePlayback = value }
+
+    val EffectivePlaybackSpeed: Float get() = SettingRepository.EffectivePlaybackSpeed
+
     var EnableSpatialAudio: Boolean
         get() = SettingRepository.EnableSpatialAudio
         set(value) { SettingRepository.EnableSpatialAudio = value }
@@ -67,6 +73,10 @@ object SettingsController {
     var EnableShowSoundQualityLabel: Boolean
         get() = SettingRepository.EnableShowSoundQualityLabel
         set(value) { SettingRepository.EnableShowSoundQualityLabel = value }
+
+    var HomeLayout: LibraryHomeLayout
+        get() = SettingRepository.HomeLayout
+        set(value) { SettingRepository.HomeLayout = value }
 
     var SongSort: Int
         get() = SettingRepository.SongSort
@@ -95,6 +105,10 @@ object SettingsController {
     var EqualizerConfig: IntArray?
         get() = SettingRepository.EqualizerConfig
         set(value) { SettingRepository.EqualizerConfig = value }
+
+    var CustomEqualizerConfig: IntArray?
+        get() = SettingRepository.CustomEqualizerConfig
+        set(value) { SettingRepository.CustomEqualizerConfig = value }
 
     var PlayMode: PlayMode
         get() = SettingRepository.PlayMode

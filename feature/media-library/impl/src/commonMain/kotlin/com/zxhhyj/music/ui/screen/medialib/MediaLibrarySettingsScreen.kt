@@ -1,12 +1,10 @@
 package com.zxhhyj.music.ui.screen.medialib
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,70 +23,51 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zxhhyj.music.domain.library.MediaLibraryController
-import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
-import com.zxhhyj.sae.domain.model.media.MediaSource
-import com.zxhhyj.sae.domain.model.media.MediaSourceState
-import com.zxhhyj.music.platform.mediaFilePicker
+import com.zxhhyj.music.domain.library.MediaLibrarySourceRow
+import com.zxhhyj.music.feature.medialibrary.impl.MediaLibrarySettingsViewModel
 import com.zxhhyj.music.platform.rememberMediaPermissionState
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.exclude_songs_under_one_minute
 import com.zxhhyj.music.resources.hidden_songs
 import com.zxhhyj.music.resources.ic_material_add
+import com.zxhhyj.music.resources.ic_material_cloud_download
 import com.zxhhyj.music.resources.ic_material_filter_alt
 import com.zxhhyj.music.resources.ic_material_hide_source
 import com.zxhhyj.music.resources.ic_material_keyboard_arrow_right
-import com.zxhhyj.music.resources.ic_material_refresh
-import com.zxhhyj.music.resources.ic_material_cloud_download
 import com.zxhhyj.music.resources.ic_material_library_music
-import com.zxhhyj.music.resources.ic_material_edit
 import com.zxhhyj.music.resources.ic_material_more_vert
-import com.zxhhyj.music.resources.ic_material_person
+import com.zxhhyj.music.resources.ic_material_refresh
 import com.zxhhyj.music.resources.ic_material_source
+import com.zxhhyj.music.resources.media_add_local
 import com.zxhhyj.music.resources.media_add_music
-import com.zxhhyj.music.resources.media_add_music_hint
-import com.zxhhyj.music.resources.source_action_edit
-import com.zxhhyj.music.resources.source_action_manage_account
-import com.zxhhyj.music.resources.source_deleted
-import com.zxhhyj.music.resources.time_days_ago
-import com.zxhhyj.music.resources.time_hours_ago
-import com.zxhhyj.music.resources.time_just_now
-import com.zxhhyj.music.resources.time_minutes_ago
-import com.zxhhyj.music.resources.library_options
-import com.zxhhyj.music.resources.local_import_files
-import com.zxhhyj.music.resources.local_import_files_hint
 import com.zxhhyj.music.resources.media_library_settings
 import com.zxhhyj.music.resources.media_section_manage
 import com.zxhhyj.music.resources.media_section_sources
-import com.zxhhyj.music.resources.nothing
 import com.zxhhyj.music.resources.song_count_short
+import com.zxhhyj.music.resources.source_deleted
 import com.zxhhyj.music.resources.source_error_io
+import com.zxhhyj.music.resources.source_more_actions
 import com.zxhhyj.music.resources.source_refresh_all
 import com.zxhhyj.music.resources.source_refresh_all_hint
-import com.zxhhyj.music.ui.component.MusicLazyColumn
 import com.zxhhyj.music.ui.component.ErrorContent
-import com.zxhhyj.ui.basic.ComposeToast
-import com.zxhhyj.ui.basic.LoadingContent
+import com.zxhhyj.music.ui.component.MusicListPage
 import com.zxhhyj.music.ui.dialog.AddMediaSourceSheet
-import com.zxhhyj.music.ui.dialog.AddMediaSourceOption
-import com.zxhhyj.music.ui.dialog.SourceIconTile
 import com.zxhhyj.music.ui.dialog.NavidromeSourceDialog
+import com.zxhhyj.music.ui.dialog.SourceIconTile
 import com.zxhhyj.music.ui.feature.MediaSourceAction
 import com.zxhhyj.music.ui.feature.MediaSourceActionKind
 import com.zxhhyj.music.ui.model.ErrorKind
 import com.zxhhyj.music.ui.model.UiState
 import com.zxhhyj.music.ui.navigation.BlockPageNavigationWhileActive
-import com.zxhhyj.music.feature.medialibrary.impl.MediaLibrarySettingsViewModel
-import com.zxhhyj.music.domain.library.MediaLibrarySourceRow
 import com.zxhhyj.music.ui.screen.settings.SettingsRowSection
 import com.zxhhyj.music.ui.state.rememberComponentState
+import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.sae.domain.model.media.MediaSource
 import com.zxhhyj.ui.basic.AppCard
-import com.zxhhyj.ui.basic.AppCenterTopBar
 import com.zxhhyj.ui.basic.AppIconButton
-import com.zxhhyj.ui.basic.AppScaffold
-import com.zxhhyj.ui.basic.AppSwitch
-import com.zxhhyj.ui.basic.AppSwitchStyle
-import com.zxhhyj.ui.basic.CircularProgressIndicator
+import com.zxhhyj.music.ui.component.MusicToast
 import com.zxhhyj.ui.basic.Icon
+import com.zxhhyj.ui.basic.LoadingContent
 import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.item.Item
 import com.zxhhyj.ui.basic.item.ItemArrowRight
@@ -96,8 +75,6 @@ import com.zxhhyj.ui.basic.item.ItemDivider
 import com.zxhhyj.ui.basic.item.ItemSwitcher
 import com.zxhhyj.ui.theme.StarTheme
 import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -115,7 +92,7 @@ fun MediaLibrarySettingsScreen(
 ) {
     val localScan = sourceActions.firstOrNull { it.kind == MediaSourceActionKind.LocalScan }
     val addActions = sourceActions.filter { action ->
-        action.kind != MediaSourceActionKind.LocalScan
+        action.kind != MediaSourceActionKind.LocalScan && action.supportedByPicker()
     }
     val scope = rememberCoroutineScope()
     val sourcesState by viewModel.sourcesState.collectAsState(initial = UiState.Idle)
@@ -124,11 +101,16 @@ fun MediaLibrarySettingsScreen(
     val sources = (sourcesState as? UiState.Content)?.data.orEmpty()
     val localSource = sources.firstOrNull { it.source.id == LOCAL_MEDIA_SOURCE_ID }
     val hasEnabledLocal = localScan != null && localSource?.source?.enabled == true
-    val canRequestLocalRefresh = localScan != null && localSource != null &&
-        localSource.source.enabled && !localSource.isSyncing && !importingLocal
-    val canRequestRefreshAll = !importingLocal && sources.any { row ->
-        row.source.enabled && !row.isSyncing && (row.source.id != LOCAL_MEDIA_SOURCE_ID || localScan != null)
-    }
+    var changingSourceId by remember { mutableStateOf<String?>(null) }
+    fun controlsFor(row: MediaLibrarySourceRow) = SourceDetailControls(
+        source = row.source,
+        actions = sourceActions,
+        scanning = row.isSyncing,
+        importingLocal = importingLocal,
+        changingEnabled = changingSourceId == row.source.id,
+    )
+    val canRequestLocalRefresh = localSource != null && controlsFor(localSource).canStartScan
+    val canRequestRefreshAll = !importingLocal && changingSourceId == null && sources.any { controlsFor(it).canStartScan }
     if (importingLocal) BlockPageNavigationWhileActive()
     val mediaPermissionState = rememberMediaPermissionState()
     var showNavidromeDialog by rememberComponentState("show_navidrome_dialog") { false }
@@ -178,66 +160,23 @@ fun MediaLibrarySettingsScreen(
         }
     }
 
-    val addOptions = addActions.map { action ->
-        val title = stringResource(action.title)
-        AddMediaSourceOption(
-            title = title,
-            subtitle = action.subtitle(),
-            icon = action.icon,
-            tint = when (action.kind) {
-                MediaSourceActionKind.LocalFiles, MediaSourceActionKind.LocalDirectory -> Color(0xFF22A06B)
-                MediaSourceActionKind.Navidrome -> NavidromeAccent
-                MediaSourceActionKind.StarMusicCloud -> Color(0xFF7C5CFC)
-                MediaSourceActionKind.LocalScan -> Color(0xFFE5484D)
-            },
-            onClick = {
-                showAddSourceChooser = false
-                when (action.kind) {
-                    MediaSourceActionKind.LocalFiles, MediaSourceActionKind.LocalDirectory ->
-                        launchLocalMediaImport(scope, checkNotNull(action.kind.pickerKind), title)
-                    MediaSourceActionKind.Navidrome -> showNavidromeDialog = true
-                    MediaSourceActionKind.StarMusicCloud -> viewModel.openAccount()
-                    MediaSourceActionKind.LocalScan -> Unit
-                }
-            },
-        )
-    }
-
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(
-                title = {
-                    Text(
-                        text = stringResource(Res.string.media_library_settings),
-                        style = StarTheme.typography.navigationTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-            )
-        },
-    ) { insets ->
-        MusicLazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            scrollbarInsets = insets,
-            contentPadding = PaddingValues(
-                top = insets.calculateTopPadding(),
-                bottom = insets.calculateBottomPadding() +
-                    StarTheme.spacing.xxl,
-            ),
-        ) {
-            if (addActions.isNotEmpty()) {
-                item(key = "add_music") {
-                    AddMusicCard(
-                        modifier = Modifier
-                            .padding(horizontal = adaptiveContentHorizontalPadding)
-                            .padding(top = StarTheme.spacing.md),
-                        onClick = { showAddSourceChooser = true },
-                    )
-                }
+    MusicListPage(
+        title = stringResource(Res.string.media_library_settings),
+        extraBottom = StarTheme.spacing.xxl,
+    ) {
+        if (addActions.isNotEmpty()) {
+            item(key = "add_music") {
+                AddMusicCard(
+                    actions = addActions,
+                    modifier = Modifier
+                        .padding(horizontal = adaptiveContentHorizontalPadding)
+                        .padding(top = StarTheme.spacing.md),
+                    onClick = { showAddSourceChooser = true },
+                )
             }
+        }
 
+        if (sourcesState !is UiState.Content || sources.isNotEmpty()) {
             item(key = "sources") {
                 SettingsRowSection(stringResource(Res.string.media_section_sources)) {
                     when (val state = sourcesState) {
@@ -245,6 +184,7 @@ fun MediaLibrarySettingsScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = StarTheme.spacing.lg),
                         )
                         is UiState.Error -> ErrorContent(
+                            onRetry = MediaLibraryController::retryLoad,
                             modifier = Modifier.fillMaxWidth().padding(vertical = StarTheme.spacing.lg),
                             message = when (state.kind) {
                                 ErrorKind.Storage -> stringResource(Res.string.source_error_io)
@@ -252,14 +192,6 @@ fun MediaLibrarySettingsScreen(
                             },
                         )
                         is UiState.Content -> {
-                            if (state.data.isEmpty()) {
-                                Text(
-                                    text = stringResource(Res.string.nothing),
-                                    modifier = Modifier.padding(StarTheme.spacing.lg),
-                                    style = StarTheme.typography.caption,
-                                    color = StarTheme.colors.onSurfaceVariant,
-                                )
-                            }
                             ColumnDividerList(state.data.size) { index ->
                                 val row = state.data[index]
                                 val source = row.source
@@ -271,7 +203,7 @@ fun MediaLibrarySettingsScreen(
                             }
                         }
                     }
-                    if (sources.isNotEmpty() || localScan != null) {
+                    if (sources.isNotEmpty()) {
                         ItemDivider()
                         Item(
                             icon = {
@@ -289,43 +221,38 @@ fun MediaLibrarySettingsScreen(
                     }
                 }
             }
-
-            item(key = "options") {
-                SettingsRowSection(stringResource(Res.string.library_options)) {
-                    ItemSwitcher(
-                        icon = {
-                            Icon(
-                                imageVector = vectorResource(Res.drawable.ic_material_filter_alt),
-                                contentDescription = null,
-                                modifier = Modifier.size(StarTheme.sizes.iconDefault),
-                            )
-                        },
-                        text = { Text(stringResource(Res.string.exclude_songs_under_one_minute)) },
-                        subText = {},
-                        checked = viewModel.excludeShortSongsEnabled,
-                        enabled = !pageState.reloadingIndex,
-                        onCheckedChange = { enabled ->
-                            scope.launch { viewModel.setExcludeShortSongs(enabled) }
-                        },
-                    )
-                }
-            }
-
-            item(key = "manage") {
-                SettingsRowSection(stringResource(Res.string.media_section_manage)) {
-                    ItemArrowRight(
-                        icon = {
-                            Icon(
-                                imageVector = vectorResource(Res.drawable.ic_material_hide_source),
-                                contentDescription = null,
-                                modifier = Modifier.size(StarTheme.sizes.iconDefault),
-                            )
-                        },
-                        text = { Text(stringResource(Res.string.hidden_songs)) },
-                        subText = {},
-                    ) {
-                        viewModel.openHiddenSongs()
-                    }
+        }
+        item(key = "manage") {
+            SettingsRowSection(stringResource(Res.string.media_section_manage)) {
+                ItemSwitcher(
+                    icon = {
+                        Icon(
+                            imageVector = vectorResource(Res.drawable.ic_material_filter_alt),
+                            contentDescription = null,
+                            modifier = Modifier.size(StarTheme.sizes.iconDefault),
+                        )
+                    },
+                    text = { Text(stringResource(Res.string.exclude_songs_under_one_minute)) },
+                    subText = {},
+                    checked = viewModel.excludeShortSongsEnabled,
+                    enabled = !pageState.reloadingIndex,
+                    onCheckedChange = { enabled ->
+                        scope.launch { viewModel.setExcludeShortSongs(enabled) }
+                    },
+                )
+                ItemDivider()
+                ItemArrowRight(
+                    icon = {
+                        Icon(
+                            imageVector = vectorResource(Res.drawable.ic_material_hide_source),
+                            contentDescription = null,
+                            modifier = Modifier.size(StarTheme.sizes.iconDefault),
+                        )
+                    },
+                    text = { Text(stringResource(Res.string.hidden_songs)) },
+                    subText = {},
+                ) {
+                    viewModel.openHiddenSongs()
                 }
             }
         }
@@ -334,8 +261,18 @@ fun MediaLibrarySettingsScreen(
     if (addActions.isNotEmpty()) {
         AddMediaSourceSheet(
             visible = showAddSourceChooser,
-            options = addOptions,
+            actions = addActions,
             onDismiss = { showAddSourceChooser = false },
+            onSelect = { action, title ->
+                showAddSourceChooser = false
+                when (action.kind) {
+                    MediaSourceActionKind.LocalFiles, MediaSourceActionKind.LocalDirectory ->
+                        launchLocalMediaImport(scope, checkNotNull(action.kind.pickerKind), title)
+                    MediaSourceActionKind.Navidrome -> showNavidromeDialog = true
+                    MediaSourceActionKind.StarMusicCloud -> viewModel.openAccount()
+                    MediaSourceActionKind.LocalScan -> Unit
+                }
+            },
         )
     }
     // 选中的来源属于页面，列表项滚出视口时菜单也能保留并响应返回。
@@ -343,20 +280,12 @@ fun MediaLibrarySettingsScreen(
         val source = row.source
         val isLocal = source.id == LOCAL_MEDIA_SOURCE_ID
         val isCloud = source.providerType == MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD
-        val isConfigurable = source.providerType == MediaLibraryController.PROVIDER_NAVIDROME
+        val controls = controlsFor(row)
         SourceActionsDialog(
-            sourceName = sourceDisplayName(source),
-            sourceSubtitle = sourceProviderLabel(source),
-            sourceIcon = providerIcon(source),
-            sourceTint = providerTint(source),
-            canSync = if (isLocal) canRequestLocalRefresh else source.enabled && !row.isSyncing,
-            canEdit = isConfigurable || isCloud,
-            canDelete = isConfigurable,
-            editLabel = stringResource(
-                if (isCloud) Res.string.source_action_manage_account else Res.string.source_action_edit,
-            ),
-            editIcon = if (isCloud) Res.drawable.ic_material_person else Res.drawable.ic_material_edit,
-            enabled = source.enabled,
+            source = source,
+            songCount = row.songCount,
+            canSync = controls.canStartScan,
+            canChangeEnabled = !controls.busy && changingSourceId == null,
             onSync = {
                 actionSourceId = null
                 if (isLocal) requestLocalSingleScan()
@@ -372,7 +301,16 @@ fun MediaLibrarySettingsScreen(
             },
             onSetEnabled = { enabled ->
                 actionSourceId = null
-                scope.launch { runSourceChange { viewModel.setSourceEnabled(source.id, enabled) } }
+                if (!controls.busy && changingSourceId == null && source.enabled != enabled) {
+                    changingSourceId = source.id
+                    scope.launch {
+                        try {
+                            runSourceChange { viewModel.setSourceEnabled(source.id, enabled) }
+                        } finally {
+                            changingSourceId = null
+                        }
+                    }
+                }
             },
             onOpen = {
                 actionSourceId = null
@@ -399,7 +337,7 @@ fun MediaLibrarySettingsScreen(
             sourceName = sourceDisplayName(source),
             onConfirm = {
                 val removed = runSourceChange { viewModel.removeSource(source.id) }
-                if (removed) ComposeToast.postToast(getString(Res.string.source_deleted))
+                if (removed) MusicToast.success(getString(Res.string.source_deleted))
                 removed
             },
             onDismiss = { deletingSource = null },
@@ -421,7 +359,7 @@ private fun MediaLibrarySourceItem(
     val displayName = sourceDisplayName(source)
 
     Item(
-        icon = { SourceIconTile(icon = providerIcon(source), tint = providerTint(source)) },
+        icon = { SourceIconTile(icon = providerIcon(source), tint = providerTint(source.providerType)) },
         text = {
             Text(
                 text = displayName,
@@ -432,7 +370,7 @@ private fun MediaLibrarySourceItem(
         },
         subText = {
             Text(
-                text = lastSyncText(row.state) ?: sourceStatusText(source, row.state),
+                text = sourceActivityText(source, row.state) ?: sourceStatusText(source, row.state),
                 style = StarTheme.typography.caption,
                 color = StarTheme.colors.onSurfaceVariant,
                 maxLines = 1,
@@ -451,7 +389,7 @@ private fun MediaLibrarySourceItem(
             ) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_material_more_vert),
-                    contentDescription = displayName,
+                    contentDescription = stringResource(Res.string.source_more_actions, displayName),
                     modifier = Modifier.size(StarTheme.sizes.iconDefault),
                 )
             }
@@ -475,7 +413,14 @@ private val NavidromeAccent = Color(0xFF0F8A7E)
  * light-red tonal background.
  */
 @Composable
-private fun AddMusicCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun AddMusicCard(
+    actions: List<MediaSourceAction>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val sources = actions.map { action ->
+        if (action.kind.pickerKind != null) Res.string.media_add_local else action.title
+    }.distinct()
     AppCard(
         backgroundColor = StarTheme.colors.surface,
         shape = StarTheme.shapes.button,
@@ -503,7 +448,7 @@ private fun AddMusicCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
                     color = StarTheme.colors.primary,
                 )
                 Text(
-                    text = stringResource(Res.string.media_add_music_hint),
+                    text = sources.map { stringResource(it) }.joinToString(" · "),
                     style = StarTheme.typography.caption,
                     color = StarTheme.colors.onSurfaceVariant,
                     maxLines = 1,
@@ -522,32 +467,17 @@ private fun AddMusicCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
 
 /** 来源图标：按 provider 类型区分，列表里一眼能看出这是本地库还是在线来源。 */
 internal fun providerIcon(source: MediaSource) = when (source.providerType) {
-    "local" -> Res.drawable.ic_material_library_music
+    MediaLibraryController.PROVIDER_LOCAL -> Res.drawable.ic_material_library_music
     MediaLibraryController.PROVIDER_NAVIDROME -> Res.drawable.ic_material_source
-    "star-music-cloud" -> Res.drawable.ic_material_cloud_download
+    MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD -> Res.drawable.ic_material_cloud_download
     else -> Res.drawable.ic_material_source
 }
 
-internal fun providerTint(source: MediaSource): Color = when (source.providerType) {
-    "local" -> Color(0xFFE5484D)
+internal fun providerTint(providerType: String): Color = when (providerType) {
+    MediaLibraryController.PROVIDER_LOCAL -> Color(0xFFE5484D)
     MediaLibraryController.PROVIDER_NAVIDROME -> NavidromeAccent
-    "star-music-cloud" -> Color(0xFF7C5CFC)
+    MediaLibraryController.PROVIDER_STAR_MUSIC_CLOUD -> Color(0xFF7C5CFC)
     else -> Color(0xFF22A06B)
-}
-
-/** 「12 小时前」这类相对时间；从未同步过返回 null，由调用方回退到状态文案。 */
-@Composable
-@OptIn(ExperimentalTime::class)
-private fun lastSyncText(state: MediaSourceState?): String? {
-    val at = state?.lastSyncAtEpochMs ?: 0L
-    if (at <= 0L) return null
-    val minutes = ((Clock.System.now().toEpochMilliseconds() - at) / 60_000L).coerceAtLeast(0L)
-    return when {
-        minutes < 1 -> stringResource(Res.string.time_just_now)
-        minutes < 60 -> stringResource(Res.string.time_minutes_ago, minutes.toInt())
-        minutes < 60 * 24 -> stringResource(Res.string.time_hours_ago, (minutes / 60).toInt())
-        else -> stringResource(Res.string.time_days_ago, (minutes / (60 * 24)).toInt())
-    }
 }
 
 /** 同一张卡片内各行之间的分隔线。/ Dividers between rows inside one card. */

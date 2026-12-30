@@ -1,29 +1,22 @@
 package com.zxhhyj.music.ui.screen.playlist
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
+import com.zxhhyj.music.domain.model.playlist.PlayListBean
 import com.zxhhyj.music.resources.Res
+import com.zxhhyj.music.resources.create_playlist
+import com.zxhhyj.music.resources.create_playlist_hint
 import com.zxhhyj.music.resources.ic_material_add
 import com.zxhhyj.music.resources.ic_material_more_vert
+import com.zxhhyj.music.resources.ic_material_playlist_play
+import com.zxhhyj.music.resources.more
 import com.zxhhyj.music.resources.play_list
-import com.zxhhyj.music.ui.component.MusicAdaptiveGrid
-import com.zxhhyj.music.ui.component.EmptyStateBox
-import com.zxhhyj.music.ui.component.LibraryReadStatus
+import com.zxhhyj.music.resources.playlists_empty
+import com.zxhhyj.music.ui.component.EmptyContent
+import com.zxhhyj.music.ui.component.MusicGridPage
 import com.zxhhyj.music.ui.item.PlayListItem
 import com.zxhhyj.music.ui.model.UiState
-import com.zxhhyj.ui.basic.AppCenterTopBar
 import com.zxhhyj.ui.basic.AppIconButton
-import com.zxhhyj.ui.basic.AppScaffold
 import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
-import com.zxhhyj.ui.theme.LocalAppWindowSize
-import com.zxhhyj.ui.theme.adaptiveContentHorizontalPadding
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -32,62 +25,41 @@ import org.jetbrains.compose.resources.vectorResource
  */
 @Composable
 fun PlayListScreen(
-    state: UiState<List<com.zxhhyj.music.domain.model.playlist.PlayListBean>>,
+    state: UiState<List<PlayListBean>>,
     onRetryLoad: () -> Unit,
+    hasPlaylistSidebar: Boolean,
     onCreatePlaylist: () -> Unit,
-    onOpenPlaylistMenu: (com.zxhhyj.music.domain.model.playlist.PlayListBean) -> Unit,
+    onOpenPlaylistMenu: (PlayListBean) -> Unit,
     onOpenPlaylist: (String) -> Unit,
 ) {
-    if (state !is UiState.Content) {
-        LibraryReadStatus(state, onRetryLoad)
-        return
-    }
-
-    val playlists = state.data
-    val horizontalPadding = adaptiveContentHorizontalPadding
-    val layoutDirection = LocalLayoutDirection.current
-    AppScaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            AppCenterTopBar(
-                title = { Text(text = stringResource(Res.string.play_list)) },
-                trailingActions = {
-                    AppIconButton(onClick = onCreatePlaylist) {
-                        Icon(
-                            imageVector = vectorResource(Res.drawable.ic_material_add),
-                            contentDescription = null,
-                        )
-                    }
-                })
-        }) { insets ->
-        val gridContentPadding = PaddingValues(
-            start = insets.calculateLeftPadding(layoutDirection) + horizontalPadding,
-            top = insets.calculateTopPadding(),
-            end = insets.calculateRightPadding(layoutDirection) + horizontalPadding,
-            bottom = insets.calculateBottomPadding()
-        )
-        EmptyStateBox(empty = playlists.isEmpty()) {
-            MusicAdaptiveGrid(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = gridContentPadding,
-            ) {
-                items(
-                    items = playlists,
-                    key = { playList -> playList.uuid }
-                ) { playList ->
-                    PlayListItem(
-                        playListBean = playList,
-                        actions = {
-                            AppIconButton(onClick = { onOpenPlaylistMenu(playList) }) {
-                                Icon(
-                                    imageVector = vectorResource(Res.drawable.ic_material_more_vert),
-                                    contentDescription = null,
-                                )
-                            }
-                        },
-                        onClick = { onOpenPlaylist(playList.uuid) })
+    MusicGridPage(
+        title = stringResource(Res.string.play_list),
+        state = state,
+        onRetry = onRetryLoad,
+        actions = {
+            if (!hasPlaylistSidebar) {
+                AppIconButton(onClick = onCreatePlaylist) {
+                    Icon(vectorResource(Res.drawable.ic_material_add), stringResource(Res.string.create_playlist))
                 }
             }
-        }
+        },
+        empty = {
+            EmptyContent(
+                title = stringResource(Res.string.playlists_empty),
+                message = stringResource(Res.string.create_playlist_hint),
+                icon = Res.drawable.ic_material_playlist_play,
+            )
+        },
+        key = { it.uuid },
+    ) { playlist ->
+        PlayListItem(
+            playListBean = playlist,
+            actions = {
+                AppIconButton(onClick = { onOpenPlaylistMenu(playlist) }) {
+                    Icon(vectorResource(Res.drawable.ic_material_more_vert), stringResource(Res.string.more))
+                }
+            },
+            onClick = { onOpenPlaylist(playlist.uuid) },
+        )
     }
 }

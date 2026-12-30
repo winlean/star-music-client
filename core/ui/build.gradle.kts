@@ -16,12 +16,14 @@ kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
+        withHostTest {}
     }
 
     // 浏览器端目标（sql.js 驱动）
     wasmJs { browser() }
 
     sourceSets {
+        commonTest.dependencies { implementation(libs.kotlin.test) }
         commonMain.dependencies {
             api(project(":core:model"))
             api(project(":core:data"))

@@ -1,19 +1,7 @@
 package com.zxhhyj.music.ui.screen.medialib
 
-import com.zxhhyj.music.domain.library.MediaLibraryController
-
 import androidx.compose.runtime.Composable
-import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
-import com.zxhhyj.sae.domain.model.media.LocalMediaSource
-import com.zxhhyj.sae.domain.model.media.MediaSource
-import com.zxhhyj.sae.domain.model.media.MediaSourceState
-import com.zxhhyj.sae.domain.model.media.ProviderError
-import com.zxhhyj.sae.domain.model.media.ProviderErrorCode
-import com.zxhhyj.sae.domain.model.media.ScanError
-import com.zxhhyj.sae.domain.model.media.ScanRejection
-import com.zxhhyj.sae.domain.model.media.ScanResult
-import com.zxhhyj.music.resources.source_refresh_done
-import com.zxhhyj.ui.basic.ComposeToast
+import com.zxhhyj.music.domain.library.MediaLibraryController
 import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.local_media_libs
 import com.zxhhyj.music.resources.playback_error_local_file_unavailable
@@ -25,13 +13,35 @@ import com.zxhhyj.music.resources.source_error_rate_limited
 import com.zxhhyj.music.resources.source_error_unauthorized
 import com.zxhhyj.music.resources.source_error_unknown
 import com.zxhhyj.music.resources.source_error_unsupported
+import com.zxhhyj.music.resources.source_not_scanned
 import com.zxhhyj.music.resources.source_provider_local
 import com.zxhhyj.music.resources.source_provider_navidrome
-import com.zxhhyj.music.resources.star_music_cloud
+import com.zxhhyj.music.resources.source_refresh_done
+import com.zxhhyj.music.resources.source_scan_recent
+import com.zxhhyj.music.resources.source_scanned
+import com.zxhhyj.music.resources.source_scanning
 import com.zxhhyj.music.resources.source_status_disabled
 import com.zxhhyj.music.resources.source_status_not_synced
 import com.zxhhyj.music.resources.source_status_ready
 import com.zxhhyj.music.resources.source_status_syncing
+import com.zxhhyj.music.resources.source_sync_recent
+import com.zxhhyj.music.resources.star_music_cloud
+import com.zxhhyj.music.resources.time_days_ago
+import com.zxhhyj.music.resources.time_hours_ago
+import com.zxhhyj.music.resources.time_just_now
+import com.zxhhyj.music.resources.time_minutes_ago
+import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
+import com.zxhhyj.sae.domain.model.media.LocalMediaSource
+import com.zxhhyj.sae.domain.model.media.MediaSource
+import com.zxhhyj.sae.domain.model.media.MediaSourceState
+import com.zxhhyj.sae.domain.model.media.ProviderError
+import com.zxhhyj.sae.domain.model.media.ProviderErrorCode
+import com.zxhhyj.sae.domain.model.media.ScanError
+import com.zxhhyj.sae.domain.model.media.ScanRejection
+import com.zxhhyj.sae.domain.model.media.ScanResult
+import com.zxhhyj.music.ui.component.MusicToast
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
@@ -91,9 +101,8 @@ suspend fun scanFailureText(result: ScanResult): String? = when (result) {
 }
 
 suspend fun postScanFeedback(result: ScanResult) {
-    val message = if (result is ScanResult.Committed) getString(Res.string.source_refresh_done)
-        else scanFailureText(result)
-    message?.let(ComposeToast::postToast)
+    if (result is ScanResult.Committed) MusicToast.success(getString(Res.string.source_refresh_done))
+    else scanFailureText(result)?.let(MusicToast::failure)
 }
 
 /** 保存来源失败只提示本次操作，不替换已加载目录。/ A failed source write reports only that action without replacing the loaded catalog. */
@@ -103,7 +112,7 @@ suspend fun runSourceChange(change: suspend () -> Unit): Boolean = try {
 } catch (error: CancellationException) {
     throw error
 } catch (_: Exception) {
-    ComposeToast.postToast(getString(Res.string.source_error_io))
+    MusicToast.failure(getString(Res.string.source_error_io))
     false
 }
 
@@ -136,8 +145,12 @@ fun sourceProviderLabel(source: MediaSource): String = when (source.providerType
 fun sourceStatusText(source: MediaSource, state: MediaSourceState?): String {
     if (!source.enabled) return stringResource(Res.string.source_status_disabled)
     return when (state?.status) {
-        MediaLibraryController.STATUS_SYNCING -> stringResource(Res.string.source_status_syncing)
-        MediaLibraryController.STATUS_READY -> stringResource(Res.string.source_status_ready)
+        MediaLibraryController.STATUS_SYNCING -> stringResource(
+            if (source.id == LOCAL_MEDIA_SOURCE_ID) Res.string.source_scanning else Res.string.source_status_syncing,
+        )
+        MediaLibraryController.STATUS_READY -> stringResource(
+            if (source.id == LOCAL_MEDIA_SOURCE_ID) Res.string.source_scanned else Res.string.source_status_ready,
+        )
         MediaLibraryController.STATUS_ERROR -> providerErrorText(
             ProviderError(
                 code = providerErrorCodeOf(state.errorCode),
@@ -145,6 +158,31 @@ fun sourceStatusText(source: MediaSource, state: MediaSourceState?): String {
             )
         )
 
-        else -> stringResource(Res.string.source_status_not_synced)
+        else -> stringResource(
+            if (source.id == LOCAL_MEDIA_SOURCE_ID) Res.string.source_not_scanned else Res.string.source_status_not_synced,
+        )
     }
+}
+
+/** 「12 小时前」这类相对时间；从未同步过返回 null，由调用方回退到状态文案。 */
+@Composable
+@OptIn(ExperimentalTime::class)
+internal fun sourceActivityText(source: MediaSource, state: MediaSourceState?): String? {
+    // A timestamp from the previous successful scan must never mask an error or a running scan.
+    if (!source.enabled || state?.status == MediaLibraryController.STATUS_SYNCING ||
+        state?.status == MediaLibraryController.STATUS_ERROR
+    ) return sourceStatusText(source, state)
+    val at = state?.lastSyncAtEpochMs ?: 0L
+    if (at <= 0L) return null
+    val minutes = ((Clock.System.now().toEpochMilliseconds() - at) / 60_000L).coerceAtLeast(0L)
+    val elapsed = when {
+        minutes < 1 -> stringResource(Res.string.time_just_now)
+        minutes < 60 -> stringResource(Res.string.time_minutes_ago, minutes.toInt())
+        minutes < 60 * 24 -> stringResource(Res.string.time_hours_ago, (minutes / 60).toInt())
+        else -> stringResource(Res.string.time_days_ago, (minutes / (60 * 24)).toInt())
+    }
+    return stringResource(
+        if (source.id == LOCAL_MEDIA_SOURCE_ID) Res.string.source_scan_recent else Res.string.source_sync_recent,
+        elapsed,
+    )
 }

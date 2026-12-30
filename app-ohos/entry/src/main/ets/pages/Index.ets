@@ -70,6 +70,7 @@ struct Index {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       this.systemBridge = getOrCreateSystemBridge(context);
       StarSystemBridge(this.systemBridge);
+      this.systemBridge.observeSpatialAudio();
       hilog.info(DOMAIN, TAG, 'system bridge registered');
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'System bridge registration failed: ' + JSON.stringify(e));

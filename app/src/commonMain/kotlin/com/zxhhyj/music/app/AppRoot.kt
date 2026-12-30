@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
@@ -27,8 +28,9 @@ import com.zxhhyj.music.data.library.libraryData
 import com.zxhhyj.music.domain.settings.SettingsController
 import com.zxhhyj.music.ui.settings.LocalUiSettings
 import com.zxhhyj.music.ui.settings.UiSettings
-import com.zxhhyj.ui.basic.ComposeToast
-import com.zxhhyj.ui.basic.ComposeToast.ComposeToast
+import com.zxhhyj.music.ui.component.MusicToast
+import com.zxhhyj.music.ui.component.MusicToastHost
+import com.zxhhyj.music.ui.component.LibraryLoadingList
 import com.zxhhyj.music.ui.component.playbackErrorToastText
 import com.zxhhyj.music.ui.feature.PlatformMountedEffects
 import com.zxhhyj.music.ui.screen.main.MainScreen
@@ -56,10 +58,13 @@ fun StarMusicAppContent() {
             fontsReady = true
         }
         if (!fontsReady) {
-            // 只是等字体可渲染，不是 loading UI；背景跟随系统深浅色避免启动闪烁。
-            // Blank wait for the font (not a loading UI); follow system theme to avoid startup flash.
+            // The font-free view can draw while the Web font is still loading.
             val startupColors = if (isSystemInDarkTheme()) starDarkColorScheme() else starLightColorScheme()
-            Box(modifier = Modifier.fillMaxSize().background(startupColors.background))
+            StarTheme(colorScheme = startupColors) {
+                Box(Modifier.fillMaxSize().background(startupColors.background).safeDrawingPadding()) {
+                    LibraryLoadingList()
+                }
+            }
             return@ProvideRootViewModelStoreOwner
         }
         StarMusicBootstrap {
@@ -89,7 +94,7 @@ internal fun StarMusicContent() {
     // Playback errors arrive as typed domain events; the UI maps the error code to copy before showing a toast.
     LaunchedEffect(Unit) {
         PlayerManager.errors.collect { error ->
-            ComposeToast.postToast(playbackErrorToastText(error))
+            MusicToast.failure(playbackErrorToastText(error))
         }
     }
     // 平台级挂载 effect（Android：音频抖动、通知权限）；放在主界面前，生命周期随根界面。
@@ -101,7 +106,7 @@ internal fun StarMusicContent() {
         ),
     ) {
         MainScreen()
-        ComposeToast()
+        MusicToastHost()
     }
 }
 

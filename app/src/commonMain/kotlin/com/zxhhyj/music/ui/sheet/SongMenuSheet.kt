@@ -1,28 +1,68 @@
 package com.zxhhyj.music.ui.sheet
 
-import com.zxhhyj.music.ui.component.MusicLazyColumn
-import com.zxhhyj.music.domain.library.MediaLibraryController
-import com.zxhhyj.music.domain.library.TagEditingService
-
-import com.zxhhyj.ui.basic.Icon
-import com.zxhhyj.ui.basic.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
-import com.zxhhyj.sae.domain.model.media.LOCAL_MEDIA_SOURCE_ID
-import com.zxhhyj.sae.domain.model.song.SongBean
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.zxhhyj.music.domain.library.DeviceDownload
+import com.zxhhyj.music.domain.library.DownloadedTrackRegistry
+import com.zxhhyj.music.domain.library.MediaLibraryController
+import com.zxhhyj.music.domain.library.TagEditingService
 import com.zxhhyj.music.domain.model.song.storageKey
-import com.zxhhyj.music.ui.navigation.MainNavigator
-import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.domain.playback.PlayerManager
+import com.zxhhyj.music.platform.ExportFileResult
+import com.zxhhyj.music.platform.exportDownloadedFile
+import com.zxhhyj.music.platform.suggestedExportFileName
+import com.zxhhyj.music.platform.supportsExternalExport
+import com.zxhhyj.music.resources.Res
+import com.zxhhyj.music.resources.add_to_playlist
+import com.zxhhyj.music.resources.added_to_playlist
+import com.zxhhyj.music.resources.album
+import com.zxhhyj.music.resources.delete
+import com.zxhhyj.music.resources.download_again
+import com.zxhhyj.music.resources.download_to_device
+import com.zxhhyj.music.resources.export_failed
+import com.zxhhyj.music.resources.export_saved
+import com.zxhhyj.music.resources.export_to_external
+import com.zxhhyj.music.resources.export_unsupported
+import com.zxhhyj.music.resources.hide
+import com.zxhhyj.music.resources.ic_material_add
+import com.zxhhyj.music.resources.ic_material_add_to_queue
+import com.zxhhyj.music.resources.ic_material_album
+import com.zxhhyj.music.resources.ic_material_cloud_download
+import com.zxhhyj.music.resources.ic_material_delete
+import com.zxhhyj.music.resources.ic_material_edit
+import com.zxhhyj.music.resources.ic_material_export
+import com.zxhhyj.music.resources.ic_material_hide_source
+import com.zxhhyj.music.resources.ic_material_info
+import com.zxhhyj.music.resources.ic_material_person
+import com.zxhhyj.music.resources.ic_material_save
+import com.zxhhyj.music.resources.local_copy_remove_failed
+import com.zxhhyj.music.resources.local_copy_removed
+import com.zxhhyj.music.resources.next_player
+import com.zxhhyj.music.resources.parameters_info
+import com.zxhhyj.music.resources.remove_local_copy
+import com.zxhhyj.music.resources.singer
+import com.zxhhyj.music.resources.tag_edit_title
+import com.zxhhyj.music.resources.unknown
+import com.zxhhyj.music.ui.component.AppAsyncImage
+import com.zxhhyj.music.ui.item.LocalDeviceDownloads
+import com.zxhhyj.music.ui.item.deviceDownloadFor
+import com.zxhhyj.music.ui.feature.ActiveDownloadRow
+import com.zxhhyj.music.ui.navigation.MainNavigator
 import com.zxhhyj.music.ui.navigation.ScreenDestination
-import com.zxhhyj.ui.basic.ComposeToast
-import com.zxhhyj.music.ui.item.SongItem
+import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
+import com.zxhhyj.sae.domain.model.song.SongBean
+import com.zxhhyj.music.ui.component.MusicToast
+import com.zxhhyj.ui.basic.Icon
 import com.zxhhyj.ui.basic.RoundColumn
+import com.zxhhyj.ui.basic.Text
 import com.zxhhyj.ui.basic.item.Item
 import com.zxhhyj.ui.basic.item.ItemArrowRight
 import com.zxhhyj.ui.basic.item.ItemDivider
@@ -31,51 +71,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
-import com.zxhhyj.music.resources.add_to_playlist
-import com.zxhhyj.music.resources.added_to_playlist
-import com.zxhhyj.music.resources.album
-import com.zxhhyj.music.resources.delete
-import com.zxhhyj.music.resources.hide
-import com.zxhhyj.music.resources.ic_material_add
-import com.zxhhyj.music.resources.ic_material_add_to_queue
-import com.zxhhyj.music.resources.ic_material_cloud_download
-import com.zxhhyj.music.resources.download_to_device
-import com.zxhhyj.music.resources.download_saved
-import com.zxhhyj.music.resources.download_failed
-import com.zxhhyj.music.resources.download_no_space
-import com.zxhhyj.music.resources.download_denied
-import com.zxhhyj.music.resources.download_unsupported
-import com.zxhhyj.music.resources.export_failed
-import com.zxhhyj.music.resources.export_saved
-import com.zxhhyj.music.resources.export_to_external
-import com.zxhhyj.music.resources.export_unsupported
-import com.zxhhyj.music.resources.ic_material_export
-import com.zxhhyj.music.resources.remove_local_copy
-import com.zxhhyj.music.resources.local_copy_removed
-import com.zxhhyj.music.resources.local_copy_remove_failed
-import com.zxhhyj.music.resources.ic_material_save
-import com.zxhhyj.music.resources.ic_material_album
-import com.zxhhyj.music.resources.ic_material_delete
-import com.zxhhyj.music.resources.ic_material_edit
-import com.zxhhyj.music.resources.ic_material_hide_source
-import com.zxhhyj.music.resources.ic_material_info
-import com.zxhhyj.music.resources.ic_material_person
-import com.zxhhyj.music.resources.next_player
-import com.zxhhyj.music.resources.parameters_info
-import com.zxhhyj.music.resources.singer
-import com.zxhhyj.music.resources.tag_edit_title
-import com.zxhhyj.music.resources.unknown
-import com.zxhhyj.music.domain.library.CloudTrackDownloader
-import com.zxhhyj.music.domain.library.DownloadErrorCode
-import com.zxhhyj.music.domain.library.TrackDownloadResult
-import com.zxhhyj.music.platform.ExportFileResult
-import com.zxhhyj.music.platform.exportDownloadedFile
-import com.zxhhyj.music.platform.mediaHttpTransport
-import com.zxhhyj.music.platform.suggestedExportFileName
-import com.zxhhyj.music.platform.supportsDownloads
-import com.zxhhyj.music.platform.supportsExternalExport
-import com.zxhhyj.music.domain.library.DownloadedTrackRegistry
-import com.zxhhyj.music.ui.presentation.overlay.LocalOverlayActions
 
 @Composable
 fun SongMenuSheet(
@@ -85,23 +80,16 @@ fun SongMenuSheet(
     val actions = LocalOverlayActions.current
     val coroutineScope = rememberCoroutineScope()
     val currentSong by PlayerManager.currentSong.collectAsState()
-    val downloader = remember { CloudTrackDownloader(mediaHttpTransport) }
-    var downloading by remember { mutableStateOf(false) }
-    val isCloudSong = songBean.sourceId?.startsWith("star-music-cloud") == true
+    val downloads = LocalDeviceDownloads.current
+    val download = deviceDownloadFor(songBean)
+    val downloadedCopy = (download as? DeviceDownload.Saved)?.track
     val songKey = songBean.storageKey()
-    val downloadedCopy = DownloadedTrackRegistry.find(songKey)
-    MusicLazyColumn {
-        item {
-            ItemSpacer()
-        }
-        item {
-            RoundColumn {
-                SongItem(songBean = songBean)
-            }
-        }
-        item {
-            ItemSpacer()
-        }
+    var managingCopy by remember(songKey) { mutableStateOf(false) }
+    MusicMenuList(
+        title = songBean.songName.ifBlank { stringResource(Res.string.unknown) },
+        subtitle = songBean.artistName,
+        leading = { AppAsyncImage(modifier = Modifier.size(44.dp), data = songBean.coverUrl) },
+    ) {
         item {
             RoundColumn {
                 ItemArrowRight(
@@ -181,65 +169,29 @@ fun SongMenuSheet(
                     PlayerManager.addNextPlay(songBean)
                     // getString 需要 suspend，且只能在协程中调用（原来是 context.getString）。
                     coroutineScope.launch {
-                        ComposeToast.postToast(getString(Res.string.added_to_playlist))
+                        MusicToast.success(getString(Res.string.added_to_playlist))
                     }
                 }
-                if (isCloudSong && supportsDownloads) {
+                if (downloads != null && downloads.owns(songBean)) {
                     ItemDivider()
-                    Item(
-                        icon = {
-                            Icon(
-                                imageVector = vectorResource(Res.drawable.ic_material_cloud_download),
-                                contentDescription = null
-                            )
-                        },
-                        text = { Text(text = stringResource(Res.string.download_to_device)) },
-                        subText = { },
-                        enabled = !downloading,
-                    ) {
-                        downloading = true
-                        coroutineScope.launch {
-                            try {
-                                val result = downloader.download(
-                                    trackId = songBean.data,
-                                    sourceId = songBean.sourceId.orEmpty(),
-                                    displayName = songBean.songName,
-                                    mimeType = songBean.mimeType,
-                                    expectedBytes = songBean.size,
-                                ) { }
-                                if (result is TrackDownloadResult.Saved) {
-                                    DownloadedTrackRegistry.record(
-                                        cacheKey = songKey,
-                                        location = result.location,
-                                        size = songBean.size,
-                                        songName = songBean.songName,
-                                        sourceId = songBean.sourceId.orEmpty(),
-                                        itemKey = songBean.data,
-                                        ownerUserId = com.zxhhyj.music.data.auth.StarMusicAuthRepository.user?.sub.orEmpty(),
-                                        serverUrl = com.zxhhyj.music.data.auth.StarMusicAuthRepository.sessionServerUrl.orEmpty(),
-                                        mimeType = songBean.mimeType,
-                                    )
-                                }
-                                ComposeToast.postToast(
-                                    when (result) {
-                                        is TrackDownloadResult.Saved ->
-                                            getString(Res.string.download_saved, result.location)
-
-                                        is TrackDownloadResult.Failed -> getString(
-                                            when (result.code) {
-                                                DownloadErrorCode.INSUFFICIENT_SPACE -> Res.string.download_no_space
-                                                DownloadErrorCode.DENIED -> Res.string.download_denied
-                                                else -> Res.string.download_failed
-                                            },
-                                        )
-
-                                        TrackDownloadResult.Unsupported -> getString(Res.string.download_unsupported)
-                                    },
+                    if (download is DeviceDownload.Active) {
+                        ActiveDownloadRow(download) { downloads.cancel(songBean) }
+                    } else {
+                        Item(
+                            icon = {
+                                Icon(
+                                    imageVector = vectorResource(Res.drawable.ic_material_cloud_download),
+                                    contentDescription = null,
                                 )
-                            } finally {
-                                downloading = false
-                            }
-                        }
+                            },
+                            text = {
+                                Text(stringResource(
+                                    if (downloadedCopy != null) Res.string.download_again else Res.string.download_to_device,
+                                ))
+                            },
+                            subText = {},
+                            enabled = !managingCopy,
+                        ) { downloads.start(songBean) }
                     }
                 }
                 if (downloadedCopy != null && supportsExternalExport) {
@@ -253,23 +205,23 @@ fun SongMenuSheet(
                         },
                         text = { Text(text = stringResource(Res.string.export_to_external)) },
                         subText = { },
-                        enabled = !downloading,
+                        enabled = !managingCopy,
                     ) {
-                        downloading = true
+                        managingCopy = true
                         coroutineScope.launch {
                             try {
                                 val fileName = suggestedExportFileName(songBean.songName, downloadedCopy.location)
                                 when (val result = exportDownloadedFile(downloadedCopy.location, fileName)) {
                                     is ExportFileResult.Saved ->
-                                        ComposeToast.postToast(getString(Res.string.export_saved, result.location))
+                                        MusicToast.success(getString(Res.string.export_saved, result.location))
                                     ExportFileResult.Cancelled -> Unit
                                     ExportFileResult.Unsupported ->
-                                        ComposeToast.postToast(getString(Res.string.export_unsupported))
+                                        MusicToast.failure(getString(Res.string.export_unsupported))
                                     is ExportFileResult.Failed ->
-                                        ComposeToast.postToast(getString(Res.string.export_failed))
+                                        MusicToast.failure(getString(Res.string.export_failed))
                                 }
                             } finally {
-                                downloading = false
+                                managingCopy = false
                             }
                         }
                     }
@@ -285,19 +237,19 @@ fun SongMenuSheet(
                         },
                         text = { Text(text = stringResource(Res.string.remove_local_copy)) },
                         subText = { },
-                        enabled = !downloading,
+                        enabled = !managingCopy,
                     ) {
-                        downloading = true
+                        managingCopy = true
                         coroutineScope.launch {
                             try {
                                 val removed = DownloadedTrackRegistry.removeLocalCopy(songKey)
                                 if (removed) {
-                                    ComposeToast.postToast(getString(Res.string.local_copy_removed))
+                                    MusicToast.success(getString(Res.string.local_copy_removed))
                                 } else {
-                                    ComposeToast.postToast(getString(Res.string.local_copy_remove_failed))
+                                    MusicToast.failure(getString(Res.string.local_copy_remove_failed))
                                 }
                             } finally {
-                                downloading = false
+                                managingCopy = false
                             }
                         }
                     }

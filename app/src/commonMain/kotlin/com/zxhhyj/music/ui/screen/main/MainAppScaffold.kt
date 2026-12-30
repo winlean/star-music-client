@@ -1,5 +1,7 @@
 package com.zxhhyj.music.ui.screen.main
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +28,7 @@ import com.zxhhyj.music.resources.Res
 import com.zxhhyj.music.resources.media_lib
 import com.zxhhyj.music.resources.load_failed_title
 import com.zxhhyj.music.resources.startup_load_failed_hint
+import com.zxhhyj.music.ui.component.LibraryLoadingList
 import com.zxhhyj.music.ui.feature.PrimaryNavEntry
 import com.zxhhyj.music.ui.feature.StarPrimaryNavigation
 import com.zxhhyj.ui.basic.AppScaffold
@@ -40,6 +43,8 @@ import com.zxhhyj.starui.tokens.StarNavigationMode
 import com.zxhhyj.ui.basic.StarAdaptiveScaffold
 import com.zxhhyj.ui.theme.AppWindowSize
 import com.zxhhyj.ui.theme.StarTheme
+
+internal val LocalFullSidebar = compositionLocalOf { false }
 
 /** 外壳的布局断点与导航组件保持一致，横屏时不把挖孔和侧边系统栏算入可用宽度。 */
 @Composable
@@ -74,8 +79,7 @@ internal fun StartupMainScreen(failed: Boolean) {
                         modifier = modifier,
                     )
                 } else {
-                    // 设置读取很快，不显示会闪一下的转圈；读取完成后直接进入真实页面。
-                    Box(modifier)
+                    LibraryLoadingList(Modifier.padding(insets))
                 }
             }
         }
@@ -145,6 +149,10 @@ internal fun MainAppScaffold(
             }
         },
     ) {
-        content()
+        // The nested page sees the narrower content area after the sidebar is measured.
+        CompositionLocalProvider(
+            LocalFullSidebar provides (windowSize.adaptiveLayout.navigation == StarNavigationMode.Sidebar),
+            content = content,
+        )
     }
 }

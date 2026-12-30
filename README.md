@@ -7,7 +7,7 @@ Android、Web 和 HarmonyOS 客户端。
 - Star UI 通过 `com.zxhhyj:star-ui-*` 消费
 - Web 构建：`:app-wasm:wasmJsBrowserDistribution`
 - Android debug 构建：直接运行 `:app-android:assembleDebug`；FFmpeg/TagLib 原生库通过版本化 Maven 制品引入，CI 在 `verify-and-web` 任务中一并构建
-- HarmonyOS 构建由 GitHub Actions 的 `verify-ohos` 和独立的 CNB 流水线分别执行。
+- GitHub Actions 的 `verify-ohos` 任务负责构建和校验 HarmonyOS 安装包。
 
 `app-android` 的发布签名由 CI 密钥提供；仓库不包含 release keystore。
 

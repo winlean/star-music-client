@@ -2,6 +2,7 @@
 
 package com.zxhhyj.music.platform
 
+import com.zxhhyj.sae.platform.audio.SystemSpatialization
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
 import kotlinx.cinterop.CPointer
@@ -44,6 +45,14 @@ internal data class OhosSystemCommand(
  * One-way system and AVSession channel to ArkTS, sharing the same NAPI pattern as [OhosMediaBridge].
  */
 object OhosSystemBridge {
+    @Volatile
+    var spatialization: SystemSpatialization? = null
+        private set
+
+    fun updateSpatialization(supported: Boolean?, enabled: Boolean?) {
+        spatialization = if (supported == null && enabled == null) null else SystemSpatialization(supported, enabled)
+    }
+
     private val json = Json { encodeDefaults = false }
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -88,7 +97,10 @@ object OhosSystemBridge {
         invoker = pointer?.reinterpret()
         progressInvoker = progress?.reinterpret()
         playback.resetReceiver()
-        if (pointer == null) return
+        if (pointer == null) {
+            spatialization = null
+            return
+        }
         while (pendingCommands.isNotEmpty()) dispatchPayload(pendingCommands.removeFirst())
         playback.latest?.let(::publishPlayback)
     }

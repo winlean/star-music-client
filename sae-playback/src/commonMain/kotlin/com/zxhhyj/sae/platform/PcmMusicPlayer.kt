@@ -16,6 +16,7 @@ import com.zxhhyj.sae.platform.audio.AudioLevelMeter
 import com.zxhhyj.sae.platform.audio.AudioLevelSnapshot
 import com.zxhhyj.sae.platform.audio.AudioOutputInfo
 import com.zxhhyj.sae.platform.audio.AudioPipelineInfo
+import com.zxhhyj.sae.platform.audio.AudioSourceInfo
 import com.zxhhyj.sae.platform.audio.EffectRack
 import com.zxhhyj.sae.platform.audio.EffectRackFactory
 import com.zxhhyj.sae.platform.audio.Pcm16Decoder
@@ -160,14 +161,14 @@ private interface PcmPath<D : AudioDecoder, B : Any> {
         volumeBalanceEnabled: Boolean,
     ): Int
     fun finishBlock(
-        rack: EffectRack,
+        rack: EffectRack?,
         samples: Int,
         outputGain: Float,
         levelMeter: AudioLevelMeter,
     )
     fun openSink(
         format: PcmFormat,
-        rack: EffectRack,
+        rack: EffectRack?,
         outputGain: () -> Float,
         levelMeter: AudioLevelMeter,
         onFailure: (Throwable) -> Unit,
@@ -222,7 +223,7 @@ private class Pcm16Path(private val sinkFactory: Pcm16SinkFactory) : PcmPath<Pcm
     }
 
     override fun finishBlock(
-        rack: EffectRack,
+        rack: EffectRack?,
         samples: Int,
         outputGain: Float,
         levelMeter: AudioLevelMeter,
@@ -230,7 +231,7 @@ private class Pcm16Path(private val sinkFactory: Pcm16SinkFactory) : PcmPath<Pcm
         for (index in 0 until samples) {
             output[index] = mix[index].roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
-        rack.processPcm16(output, samples, format.channels)
+        rack?.processPcm16(output, samples, format.channels)
         val gain = outputGain.coerceIn(0f, 1f)
         if (gain != 1f) {
             for (index in 0 until samples) {
@@ -244,7 +245,7 @@ private class Pcm16Path(private val sinkFactory: Pcm16SinkFactory) : PcmPath<Pcm
 
     override fun openSink(
         format: PcmFormat,
-        rack: EffectRack,
+        rack: EffectRack?,
         outputGain: () -> Float,
         levelMeter: AudioLevelMeter,
         onFailure: (Throwable) -> Unit,
@@ -326,7 +327,7 @@ private class PcmF32Path(private val sinkFactory: PcmF32SinkFactory) : PcmPath<P
     // 拉取式输出端在消费时应用效果；推送式输出端在写入前整块处理一次，避免部分写入时重复叠加音效。
     // Pull sinks apply effects at consumption time; push sinks apply them once per block before writing.
     override fun finishBlock(
-        rack: EffectRack,
+        rack: EffectRack?,
         samples: Int,
         outputGain: Float,
         levelMeter: AudioLevelMeter,
@@ -334,7 +335,7 @@ private class PcmF32Path(private val sinkFactory: PcmF32SinkFactory) : PcmPath<P
         mix.copyInto(output, destinationOffset = 0, startIndex = 0, endIndex = samples)
         if (!sinkFactory.appliesEffectsOnPull) {
             val frames = samples / format.channels
-            rack.process(output, frames)
+            rack?.process(output, frames)
             val gain = outputGain.coerceIn(0f, 1f)
             if (gain != 1f) {
                 for (index in 0 until samples) {
@@ -347,15 +348,16 @@ private class PcmF32Path(private val sinkFactory: PcmF32SinkFactory) : PcmPath<P
 
     override fun openSink(
         format: PcmFormat,
-        rack: EffectRack,
+        rack: EffectRack?,
         outputGain: () -> Float,
         levelMeter: AudioLevelMeter,
         onFailure: (Throwable) -> Unit,
     ): PcmSink<FloatArray> = if (sinkFactory.appliesEffectsOnPull) {
         sinkFactory.open(
             format,
+            purePlayback = rack == null,
             processPulled = { buffer, frames ->
-                rack.process(buffer, frames)
+                rack?.process(buffer, frames)
                 val gain = outputGain().coerceIn(0f, 1f)
                 if (gain != 1f) {
                     val sampleCount = frames * format.channels
@@ -368,7 +370,7 @@ private class PcmF32Path(private val sinkFactory: PcmF32SinkFactory) : PcmPath<P
             onFailure = onFailure,
         )
     } else {
-        sinkFactory.open(format, { _, _ -> }, onFailure)
+        sinkFactory.open(format, rack == null, { _, _ -> }, onFailure)
     }
 
     override fun describeOutput(requestedSampleRate: Int?): AudioOutputInfo? =
@@ -381,6 +383,7 @@ private class ResamplingF32Decoder(
     quality: ResamplerQuality,
 ) : PcmF32Decoder {
     override val format = PcmFormat(targetSampleRate, delegate.format.channels)
+    override val sourceInfo = delegate.sourceInfo
     override val durationMs: Long get() = delegate.durationMs
     override val replayGainDb: Float? get() = delegate.replayGainDb
     private val resampler = SincResampler(
@@ -401,12 +404,19 @@ private class ResamplingF32Decoder(
     override fun close() = delegate.close()
 }
 
+/** Range reads outlive the opening coroutine and survive in-place seeks. Only Transport mutates this. */
+private class CacheSession(val sourceId: String, val itemKey: String) {
+    var pending = false
+}
+
 private sealed interface Command<out D : AudioDecoder> {
     data class Prepare(val source: PlaybackSource, val play: Boolean) : Command<Nothing>
     data class Seek(val positionMs: Int) : Command<Nothing>
     data class Play(val enabled: Boolean) : Command<Nothing>
     data class Loaded<D : AudioDecoder>(val requestId: Long, val track: PcmTrack<D>) : Command<D>
     data class Failed(val requestId: Long, val error: Throwable) : Command<Nothing>
+    data class CacheProgress(val session: CacheSession, val fraction: Float?) : Command<Nothing>
+    data class Cached(val session: CacheSession, val path: String, val refresh: Boolean = true) : Command<Nothing>
     data class SinkFailed(val generation: Long, val error: Throwable) : Command<Nothing>
     object Reconfigure : Command<Nothing>
     object Clear : Command<Nothing>
@@ -437,6 +447,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
         resamplerQuality = path.supportsResampler,
         audioLevel = true,
         volumeControl = true,
+        purePlayback = path.supportsCustomSampleRate && path.supportsResampler,
     )
 
     private val playerScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -461,16 +472,21 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
     // Published by the transport coroutine for cross-thread pipeline snapshots; never used for playback decisions.
     @Volatile
     private var liveSink: PcmSink<B>? = null
+    @Volatile
+    private var liveSource: AudioSourceInfo? = null
     private val levelMeter = AudioLevelMeter()
     @Volatile
     private var liveReplayGainDb: Float? = null
 
     override fun audioPipelineInfo(): AudioPipelineInfo {
+        val sourceInfo = liveSource
         val sinkInfo = liveSink?.let { open -> runCatching { open.describe() }.getOrNull() }
         val requested = hooks.tuning.outputSampleRate()?.takeIf { it > 0 }
         return AudioPipelineInfo(
             output = sinkInfo ?: path.describeOutput(requested),
             decoder = decoderInfo(),
+            source = sourceInfo?.takeIf { it === liveSource },
+            purePlayback = if (capabilities.purePlayback) hooks.tuning.purePlayback() else null,
         )
     }
 
@@ -517,29 +533,6 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
         }
     }
 
-    private suspend fun openInput(source: PlaybackSource): MediaInput {
-        val context = currentCoroutineContext()
-        val sourceId = source.sourceId
-        val itemKey = source.itemKey
-        return dataSource.openInput(
-            source,
-            onProgress = { fraction ->
-                if (context.isActive && sourceId != null && itemKey != null) {
-                    hooks.onPlaybackDownloadProgress?.invoke(sourceId, itemKey, fraction)
-                }
-            },
-            onCached = { path ->
-                reportCached(source, path)
-            },
-        )
-    }
-
-    private suspend fun reportCached(source: PlaybackSource, path: String) {
-        val sourceId = source.sourceId ?: return
-        val itemKey = source.itemKey ?: return
-        hooks.onPlaybackFileCached?.invoke(path, path.substringAfterLast('/').substringAfterLast('\\'), sourceId, itemKey)
-    }
-
     /** One coroutine owns the installed decoders, pending PCM block and sink lifecycle. */
     private inner class Transport {
         private val format = path.format
@@ -547,6 +540,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
         private val blockSamples = BLOCK_FRAMES * format.channels
         private var sink: PcmSink<B>? = null
         private var sinkGeneration = 0L
+        private var streamRack: EffectRack? = null
         private var sinkSamplesSubmitted = 0L
         private var current: PcmTrack<D>? = null
         private var fadingOut: PcmTrack<D>? = null
@@ -559,8 +553,15 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
         private var source: PlaybackSource? = null
         private var loadJob: Job? = null
         private var activeStream: MediaByteStream? = null
+        private var cacheSession: CacheSession? = null
         private val intent = PcmTransportIntent()
         private var fadeOnArrival = false
+
+        private fun stopCacheProgress() {
+            val session = cacheSession ?: return
+            cacheSession = null
+            if (session.pending) hooks.onPlaybackDownloadStopped?.invoke(session.sourceId, session.itemKey)
+        }
 
         private fun cancelLoad() {
             activeStream?.cancel()
@@ -588,6 +589,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             } finally {
                 cancelLoad()
                 try {
+                    stopCacheProgress()
                     commands.cancel()
                 } finally {
                     try {
@@ -646,6 +648,19 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                         }
                     }
                     is Command.Loaded -> install(command)
+                    is Command.CacheProgress -> if (command.session === cacheSession) {
+                        val session = command.session
+                        session.pending = true
+                        hooks.onPlaybackDownloadProgress?.invoke(session.sourceId, session.itemKey, command.fraction)
+                    }
+                    is Command.Cached -> if (command.session === cacheSession) {
+                        val session = command.session
+                        cacheSession = null
+                        if (command.refresh || session.pending) {
+                            val name = command.path.substringAfterLast('/').substringAfterLast('\\')
+                            hooks.onPlaybackFileCached?.invoke(command.path, name, session.sourceId, session.itemKey)
+                        }
+                    }
                     is Command.Failed -> if (intent.finishLoad(command.requestId)) fail(command.error)
                     is Command.SinkFailed -> if (command.generation == sinkGeneration && sink != null) fail(command.error)
                     is Command.Reconfigure -> {
@@ -656,6 +671,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     }
                     is Command.Clear -> {
                         cancelLoad()
+                        stopCacheProgress()
                         intent.stop()
                         clearAudio()
                         source?.let { dataSource.releaseSource(it) }
@@ -682,6 +698,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             val previousFade = fadingOut
             sink = null
             liveSink = null
+            liveSource = null
             levelMeter.reset()
             liveReplayGainDb = null
             sinkGeneration++
@@ -738,18 +755,31 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             val previous = source
             val requestId = intent.beginLoad()
             cancelLoad()
+            stopCacheProgress()
             if (previous != null && previous != next) dataSource.releaseSource(previous)
             source = next
             fadeOnArrival = crossfade
             if (!crossfade) clearAudio()
             _currentProgressFlow.value = positionMs
+            val sourceId = next.sourceId
+            val itemKey = next.itemKey
+            val session = if (sourceId != null && itemKey != null) CacheSession(sourceId, itemKey) else null
+            cacheSession = session
             loadJob = playerScope.launch {
                 var input: MediaInput? = null
                 var decoder: D? = null
                 var ownedStream: MediaByteStream? = null
                 var registeredStream: MediaByteStream? = null
                 try {
-                    val openedInput = openInput(next)
+                    val openedInput = dataSource.openInput(
+                        next,
+                        onProgress = { fraction ->
+                            if (session != null) commands.trySend(Command.CacheProgress(session, fraction))
+                        },
+                        onCached = { path ->
+                            if (session != null) commands.trySend(Command.Cached(session, path))
+                        },
+                    )
                     input = openedInput
                     if (openedInput is MediaInput.Stream) {
                         ownedStream = openedInput.stream
@@ -757,8 +787,8 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                         activeStream = openedInput.stream
                     }
                     ensureActive()
-                    if (refreshMetadata && openedInput is MediaInput.LocalFile) {
-                        reportCached(next, openedInput.path)
+                    if (session != null && openedInput is MediaInput.LocalFile) {
+                        commands.trySend(Command.Cached(session, openedInput.path, refreshMetadata))
                     }
                     ensureActive()
                     // Ownership of openedInput moves to openDecoderForOutput (closes Stream on failure).
@@ -866,6 +896,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                 current = loaded.track
                 activeFormat = loaded.track.decoder.format
                 liveReplayGainDb = loaded.track.decoder.replayGainDb
+                liveSource = loaded.track.decoder.sourceInfo
             } catch (error: Throwable) {
                 loaded.track.close()
                 throw error
@@ -903,6 +934,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
 
         private fun complete(active: PcmTrack<D>) {
             updateProgress(active)
+            stopCacheProgress()
             intent.setPlaying(false)
             _pauseFlow.value = true
             if (active.durationMs > 0) _currentProgressFlow.value = active.durationMs
@@ -943,12 +975,13 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             if (outputSize > 0) {
                 if (sink == null) {
                     val targetFormat = activeFormat
-                    rack.prepare(targetFormat.sampleRate, targetFormat.channels, path.effectBlockFrames)
+                    streamRack = if (hooks.tuning.purePlayback()) null else rack
+                    streamRack?.prepare(targetFormat.sampleRate, targetFormat.channels, path.effectBlockFrames)
                     val generation = ++sinkGeneration
                     val opened = try {
                         path.openSink(
                             targetFormat,
-                            rack,
+                            streamRack,
                             outputGain = hooks.tuning.outputGain,
                             levelMeter = levelMeter,
                             onFailure = { error -> commands.trySend(Command.SinkFailed(generation, error)) },
@@ -973,7 +1006,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
                     opened.start()
                 }
                 if (active.firstSinkFrame == null) active.firstSinkFrame = sinkSamplesSubmitted / activeFormat.channels
-                path.finishBlock(rack, outputSize, hooks.tuning.outputGain(), levelMeter)
+                path.finishBlock(streamRack, outputSize, hooks.tuning.outputGain(), levelMeter)
             }
         }
 
@@ -1010,6 +1043,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
             val previousFade = fadingOut
             sink = null
             liveSink = null
+            liveSource = null
             levelMeter.reset()
             liveReplayGainDb = null
             sinkGeneration++
@@ -1039,6 +1073,7 @@ private class PcmMusicPlayer<D : AudioDecoder, B : Any>(
 
         private suspend fun fail(error: Throwable) {
             cancelLoad()
+            stopCacheProgress()
             intent.stop()
             _pauseFlow.value = true
             runCatching { clearAudio() }.exceptionOrNull()?.let { if (it !== error) error.addSuppressed(it) }
