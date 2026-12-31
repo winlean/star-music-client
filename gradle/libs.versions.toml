@@ -60,7 +60,7 @@ starMusicSdk = "0.1.0-SNAPSHOT"
 taglibVersion = "0.1.0-SNAPSHOT"
 ffmpegVersion = "0.1.0-SNAPSHOT"
 # level K2 编译期分析与证明内核及独立规则包
-level = "0.1.0-alpha.1"
+level = "0.1.0-alpha.2"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
